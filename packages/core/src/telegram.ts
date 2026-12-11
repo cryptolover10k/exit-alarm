@@ -54,12 +54,12 @@ export function formatAlertMessage(input: AlertMessageInput): {
   const level = alert.level === "red" ? "RED" : "AMBER";
   const exitLine =
     exitUsd !== null
-      ? `Your ${escapeMarkdownV2(userBalance)} ${escapeMarkdownV2(tokenSymbol)}: shown ${escapeMarkdownV2(shownUsd)}, sell now \\≈ ${escapeMarkdownV2(exitUsd)}\\ — price impact shown in the app\\.`
+      ? `Your ${escapeMarkdownV2(userBalance)} ${escapeMarkdownV2(tokenSymbol)}: shown ${escapeMarkdownV2(shownUsd)}, sell now ≈ ${escapeMarkdownV2(exitUsd)} — price impact shown in the app\\.`
       : exitState === "no-buyer"
         ? `Your ${escapeMarkdownV2(userBalance)} ${escapeMarkdownV2(tokenSymbol)}: shown ${escapeMarkdownV2(shownUsd)}, no buyer at any price right now\\.`
-        : `Your ${escapeMarkdownV2(userBalance)} ${escapeMarkdownV2(tokenSymbol)}: shown ${escapeMarkdownV2(shownUsd)}\\ — open the app for a fresh sell quote\\.`;
+        : `Your ${escapeMarkdownV2(userBalance)} ${escapeMarkdownV2(tokenSymbol)}: shown ${escapeMarkdownV2(shownUsd)} — open the app for a fresh sell quote\\.`;
   const lines: string[] = [
-    `EXIT ALARM \\· ${level}`,
+    `EXIT ALARM · ${level}`,
     `${escapeMarkdownV2(alert.title)} from ${escapeMarkdownV2(tokenSymbol)} \\(${escapeMarkdownV2(shortAddress(mint))}\\)`,
     ...alert.facts.map((f) => escapeMarkdownV2(f)),
     when ? escapeMarkdownV2(when) : "",
@@ -85,5 +85,10 @@ export function formatAlertMessage(input: AlertMessageInput): {
 
 /** Confirmation message after /start <code> links a wallet. */
 export function formatLinkConfirmation(walletShort: string): string {
-  return `Alarms on for \`${escapeMarkdownV2(walletShort)}\`. You\\'ll hear from me only if something\\'s wrong\\.`;
+  // NB: in a template literal \` is just an escaped backtick (the backslash
+  // is consumed), so a literal \` for Telegram needs \\\` in source.
+  // The old text also had a raw "." after the code span and two \'
+  // sequences (apostrophe is not reserved), so Telegram rejected every
+  // confirmation with "can't parse entities" (found live 2026-12-11).
+  return `Alarms on for \\\`${escapeMarkdownV2(walletShort)}\\\`\\. You will hear from me only if something is wrong\\.`;
 }
