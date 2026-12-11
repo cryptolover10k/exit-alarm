@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { CoinGeckoClient } from "./client";
+
+/**
+ * Regression tests for the two CoinGecko Onchain parsers that broke live
+ * on 2026-12-11 (holdings 500: "(data.data ?? []).map is not a function").
+ * Both endpoints return a single OBJECT under data, not an array:
+ * - wallet balances: { data: { attributes: { balances: [...] } } }
+ * - token prices:   { data: { attributes: { token_prices: { mint: price } } } }
+ * The fixtures below are the real response shapes recorded live.
+ */
+
+function mockFetch(body: unknown, status = 200): typeof fetch {
+  return (async () => {
+    return {
+      status,
+      ok: status >= 200 && status < 300,
+      headers: { get: () => null },
+      json: async () => body,
+    } as unknown as Response;
+  }) as unknown as typeof fetch;
+}
+
+describe("CoinGeckoClient.walletBalances", () => {
+  it("parses the real wallet-balance object shape", async () => {
+    const client = new CoinGeckoClient({
+      apiKey: "test-key",
+      fetchImpl: mockFetch({
+        data: {
+          id: "Fyod7DTnRkNALxUDJAdMpKDxHs2CU32bRqv2GRNnRUWE",
+          type: "wallet_balance",
+          attributes: {
+            wallet_address: "Fyod7DTnRkNALxUDJAdMpKDxHs2CU32bRqv2GRNnRUWE",
+            total_value_usd: "0.0000000050081980293",
+            total_holdings: 2,
+            balances: [
+              {
+                network: "solana",
+                address: "F2W7NDb6xRnPf1iyvRosmp3V5kfqnKM3aKJGkiP8pump",
+                token_type: "spl",
+                name: "Justice for Punch",
+                symbol: "PUNCH",
+                decimals: 6,
+                balance_raw: "9",
+                balance: "0.000009",
+                price_usd: "0.0005564664477",
+                value_usd: "0.0000000050081980293",
+              },
+              {
+                network: "solana",
+                address: "77LYT6z65K6Zkt3hse1PhbuZDN9Kd9rp4ZRJQQgfpWxc",
+                token_type: "spl",
+                name: null,
+                symbol: null,
+                decimals: 9,
+                balance_raw: "3892160188309",
+                balance: "3892.160188309",
+                price_usd: null,
+                value_usd: null,
+              },
+            ],
+          },
+        },
+      }),
+    });
+
+    const rows = await client.walletBalances(
+      "Fyod7DTnRkNALxUDJAdMpKDxHs2CU32bRqv2GRNnRUWE",
+    );
+    expect(rows).toHaveLength(2);
+    // balance is the RAW balance (holdings divides by 10 ** decimals).
+    expect(rows[0]).toEqual({
+      mint: "F2W7NDb6xRnPf1iyvRosmp3V5kfqnKM3aKJGkiP8pump",
+      symbol: "PUNCH",
+      name: "Justice for Punch",
+      balance: "9",
+      decimals: 6,
+      valueUsd: 0.0000000050081980293,
+    });
+    expect(rows[1].symbol).toBe("");
+    expect(rows[1].valueUsd).toBeUndefined();
+  });
+
+  it("returns an empty list when the wallet has no balances", async () => {
+    const client = new CoinGeckoClient({
+      apiKey: "test-key",
+      fetchImpl: mockFetch({
+        data: { type: "wallet_balance", attributes: { balances: [] } },
+      }),
+    });
+    expect(await client.walletBalances("So11111111111111111111111111111111111111112")).toEqual([]);
+  });
+});
+
+describe("CoinGeckoClient.tokenPrices", () => {
+  it("parses the real token_prices map shape", async () => {
+    const client = new CoinGeckoClient({
+      apiKey: "test-key",
+      fetchImpl: mockFetch({
+        data: {
+          id: "a8e70e73-ae93-4611-9f36-1f7ada913aa1",
+          type: "simple_token_price",
+          attributes: {
+            token_prices: {
+              EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v:
+                "0.9977063627017518417439086318794336425790275",
+              So11111111111111111111111111111111111111112:
+                "56.933809842632265678302828881",
+            },
+          },
+        },
+      }),
+    });
+
+    const rows = await client.tokenPrices([
+      "So11111111111111111111111111111111111111112",
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    ]);
+    expect(rows).toHaveLength(2);
+    const byMint = new Map(rows.map((r) => [r.mint, r.priceUsd]));
+    expect(byMint.get("So11111111111111111111111111111111111111112")).toBeCloseTo(
+      56.9338,
+      4,
+    );
+    expect(
+      byMint.get("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+    ).toBeCloseTo(0.9977, 4);
+    expect(rows.every((r) => r.change24h === undefined)).toBe(true);
+  });
+});
