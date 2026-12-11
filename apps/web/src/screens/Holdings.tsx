@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, shortAddress, usd, type Holding, type HealthResponse } from "../lib/api";
+import { api, shortAddress, usd, type AlertItem, type Holding, type HealthResponse } from "../lib/api";
 import { Logo, Wordmark } from "../components/Logo";
 import { StatusChip } from "../components/StatusChip";
 
@@ -21,7 +21,7 @@ export function Holdings({
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [openAlerts, setOpenAlerts] = useState<Set<string>>(new Set());
+  const [openAlerts, setOpenAlerts] = useState<Map<string, AlertItem>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -32,7 +32,23 @@ export function Holdings({
         setData(h);
         setTelegramLinked(a.telegramLinked);
         setHealth(he);
-        setOpenAlerts(new Set(a.alerts.map((al) => al.mint)));
+        // "Open" means an alert in the last 24 h, latest per mint, with its
+        // real level + title. The alerts endpoint returns the last 50 rows
+        // with no time filter, so an unfiltered set stays red forever; and
+        // the chip used to hardcode "Liquidity pulled" for every code
+        // (A4 "Can't sell" alerts showed as liquidity pulls — found live
+        // 2026-12-12). A persistent condition re-fires every 30 min, so
+        // the 24 h window keeps it red while it is live.
+        const cutoff = Date.now() - 24 * 3_600_000;
+        const latest = new Map<string, AlertItem>();
+        for (const al of a.alerts) {
+          if (new Date(al.created_at).getTime() < cutoff) continue;
+          const prev = latest.get(al.mint);
+          if (!prev || new Date(al.created_at).getTime() > new Date(prev.created_at).getTime()) {
+            latest.set(al.mint, al);
+          }
+        }
+        setOpenAlerts(latest);
       })
       .catch((e: Error) => {
         if (!cancelled) setError(e.message);
@@ -130,7 +146,8 @@ export function Holdings({
                   h.shownUsd > 0 && h.exitUsd !== null
                     ? Math.max(0, (h.shownUsd - h.exitUsd) / h.shownUsd)
                     : null;
-                const hasAlarm = openAlerts.has(h.mint);
+                const hasAlarm = openAlerts.get(h.mint);
+                const showName = h.name && h.name.toLowerCase() !== h.symbol.toLowerCase();
                 return (
                   <li key={h.mint}>
                     <button
@@ -143,13 +160,17 @@ export function Holdings({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-display text-[15px] font-semibold">
-                          {h.symbol} <span className="font-normal text-text2">{h.name}</span>
+                          {h.symbol}
+                          {showName && <span className="font-normal text-text2"> {h.name}</span>}
                         </span>
-                        <span className="block font-mono text-xs text-text2">
+                        <span className="block truncate font-mono text-xs text-text2">
                           {h.balance.toLocaleString("en-US", { maximumFractionDigits: 4 })} {h.symbol}
                         </span>
                       </span>
-                      <span className="text-right">
+                      {/* shrink-0 + nowrap: a right-aligned "No buyer" wider
+                          than its box used to spill left over the balance
+                          (found live 2026-12-12, SOL + GRASS rows). */}
+                      <span className="shrink-0 whitespace-nowrap text-right">
                         <span
                           className={`block font-mono text-sm ${
                             holdingGap !== null && holdingGap > 0.3 ? "text-red-text line-through" : "text-text2"
@@ -163,9 +184,9 @@ export function Holdings({
                       </span>
                       <span className="shrink-0">
                         {hasAlarm ? (
-                          <StatusChip kind="red" label="Liquidity pulled" />
+                          <StatusChip kind={hasAlarm.level === "amber" ? "amber" : "red"} label={hasAlarm.title} />
                         ) : !h.watchable ? (
-                          <StatusChip kind="grey" label="Not watchable: no pool" />
+                          <StatusChip kind="grey" label="No pool" />
                         ) : (
                           <StatusChip kind="green" label="Watching" />
                         )}
