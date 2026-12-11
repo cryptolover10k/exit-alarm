@@ -1,5 +1,5 @@
 /**
- * Exit Alarm API (Hono, Node 20). Render Web Service (see render.yaml).
+ * Exit Alarm API (Hono, Node 20). Docker service on the VPS (see docs/DEPLOY-VPS.md).
  *
  * Endpoints:
  *   GET  /api/health              status + budget meter + watched token count
