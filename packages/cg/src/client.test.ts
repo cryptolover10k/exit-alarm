@@ -92,6 +92,53 @@ describe("CoinGeckoClient.walletBalances", () => {
   });
 });
 
+describe("CoinGeckoClient unavailable data", () => {
+  function errorFetch(status: number): { fetchImpl: typeof fetch; calls: () => number } {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      return {
+        status,
+        ok: false,
+        headers: { get: () => null },
+        json: async () => ({
+          status: { error_code: status, error_message: status === 404 ? "Not found" : "Liquidity events are not tracked for this network or DEX." },
+        }),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+    return { fetchImpl, calls: () => calls };
+  }
+
+  it("tokenPools returns [] on 404 and caches it (token not in CoinGecko's onchain index)", async () => {
+    const { fetchImpl, calls } = errorFetch(404);
+    const client = new CoinGeckoClient({ apiKey: "test-key", fetchImpl });
+    expect(
+      await client.tokenPools("HJ1F2Abjm29kXZXmWyTMnhjxQMqVjpNoFYWxsvSgVMK"),
+    ).toEqual([]);
+    // Second call is served from cache: no second fetch, no budget burn.
+    expect(
+      await client.tokenPools("HJ1F2Abjm29kXZXmWyTMnhjxQMqVjpNoFYWxsvSgVMK"),
+    ).toEqual([]);
+    expect(calls()).toBe(1);
+  });
+
+  it("poolLiquidityEvents returns [] on 400 and caches it (DEX not tracked for events)", async () => {
+    const { fetchImpl, calls } = errorFetch(400);
+    const client = new CoinGeckoClient({ apiKey: "test-key", fetchImpl });
+    expect(
+      await client.poolLiquidityEvents(
+        "CyDX4CtUgz4MSdVhnfZuKFzbZRZfRnBoSEw24qS1qWVz",
+      ),
+    ).toEqual([]);
+    expect(
+      await client.poolLiquidityEvents(
+        "CyDX4CtUgz4MSdVhnfZuKFzbZRZfRnBoSEw24qS1qWVz",
+      ),
+    ).toEqual([]);
+    expect(calls()).toBe(1);
+  });
+});
+
 describe("CoinGeckoClient.tokenPrices", () => {
   it("parses the real token_prices map shape", async () => {
     const client = new CoinGeckoClient({
