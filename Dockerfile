@@ -4,6 +4,7 @@
 # and routes exitalarm.govmind.xyz to the web container; nothing here binds
 # ports 80/443. See docs/DEPLOY-VPS.md.
 FROM node:20-alpine AS deps
+RUN apk add --no-cache python3 make g++ libusb-dev linux-headers eudev-dev
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY apps/api/package.json apps/api/
