@@ -29,8 +29,9 @@ pulls liquidity or a big holder dumps.
   the pool removed in 3 min. Your 1,000,000 TEST could sell for about
   $4.10 now (was $14.80).") and a **Sell to USDC** button.
 - **Backtest:** the Replay tab replays real past liquidity-pull events
-  through the same rules. No replay has been fetched yet — run
-  `scripts/find-backtests.ts` to find one.
+  through the same rules. Two are fetched and documented in
+  `docs/DEMO.md`: CLAVTOSHI ($2,293 pulled 2026-12-11, −99.5% in 60 min)
+  and qrBTC ($10,839 pulled 2026-12-10, −98.5% in the same minute).
 
 ## How it works
 
