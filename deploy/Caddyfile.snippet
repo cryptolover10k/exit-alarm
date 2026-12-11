@@ -1,0 +1,9 @@
+# Block to APPEND to the shared Caddyfile at /opt/janus/deploy/Caddyfile
+# on the VPS (back the file up first, same dated-backup convention as the
+# existing Caddyfile.before-* files), then graceful reload:
+#   sudo docker exec deploy-proxy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+# Do NOT restart the proxy container. Requires DNS: exitalarm.govmind.xyz
+# must resolve to the VPS IP first, or Caddy cannot issue the certificate.
+exitalarm.govmind.xyz {
+    reverse_proxy exit-alarm-web:80
+}
