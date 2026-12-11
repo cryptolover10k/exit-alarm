@@ -1,0 +1,7 @@
+<svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Exit Alarm">
+  <circle cx="25" cy="39" r="17" fill="#0F1115"/>
+  <rect x="22.6" y="29" width="4.8" height="12" rx="2.4" fill="#F5F5F2"/>
+  <circle cx="25" cy="46.5" r="2.7" fill="#F5F5F2"/>
+  <path d="M29.4 16.3A23 23 0 0 1 47.7 34.6" fill="none" stroke="#0F1115" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M31 6.6A32.5 32.5 0 0 1 57.4 33" fill="none" stroke="#E5484D" stroke-width="4.5" stroke-linecap="round"/>
+</svg>
