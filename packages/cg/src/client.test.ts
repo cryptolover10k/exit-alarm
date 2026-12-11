@@ -139,6 +139,59 @@ describe("CoinGeckoClient unavailable data", () => {
   });
 });
 
+describe("CoinGeckoClient.tokenInfo", () => {
+  // CoinGecko returns these as STRINGS: is_honeypot "true" | "false" |
+  // "unknown", mint/freeze_authority "yes" | "no". Boolean("unknown") and
+  // Boolean("no") are both true, so a naive cast flagged every token as a
+  // honeypot — live 2026-12-12 EATEST, LOONTIQ, REXHAT, IQ50 and GRASS all
+  // returned "unknown" and all got false A4 alerts. Fixture is EATEST's
+  // real response shape, recorded live.
+  function infoClient(attrs: Record<string, unknown>): CoinGeckoClient {
+    return new CoinGeckoClient({
+      apiKey: "test-key",
+      fetchImpl: mockFetch({ data: { id: "x", type: "token", attributes: attrs } }),
+    });
+  }
+
+  it("treats is_honeypot 'unknown' as not a honeypot", async () => {
+    const info = await infoClient({
+      address: "GHhMWFkQSJ1nMLRqASwMMCRSCngpM3GL7WDtqDj5E5AC",
+      name: "Exit Alarm Test",
+      symbol: "EATEST",
+      decimals: 6,
+      mint_authority: "yes",
+      freeze_authority: "no",
+      is_honeypot: "unknown",
+      developer_address: "4Mg4taWjvcQAmbWw7YVZPiyYehVMPXjFpsycNeRQGDBB",
+      developer_holding_percentage: "50.0",
+    }).tokenInfo("GHhMWFkQSJ1nMLRqASwMMCRSCngpM3GL7WDtqDj5E5AC");
+    expect(info.isHoneypot).toBe(false);
+    expect(info.mintAuthorityActive).toBe(true);
+    expect(info.freezeAuthorityActive).toBe(false);
+    expect(info.symbol).toBe("EATEST");
+  });
+
+  it("treats 'false' / 'no' strings as false, and real trues as true", async () => {
+    const no = await infoClient({
+      is_honeypot: "false",
+      mint_authority: "no",
+      freeze_authority: "no",
+    }).tokenInfo("m1");
+    expect(no.isHoneypot).toBe(false);
+    expect(no.mintAuthorityActive).toBe(false);
+    expect(no.freezeAuthorityActive).toBe(false);
+
+    const yes = await infoClient({
+      is_honeypot: true,
+      mint_authority: "yes",
+      freeze_authority: "true",
+    }).tokenInfo("m2");
+    expect(yes.isHoneypot).toBe(true);
+    expect(yes.mintAuthorityActive).toBe(true);
+    expect(yes.freezeAuthorityActive).toBe(true);
+  });
+});
+
 describe("CoinGeckoClient.tokenPrices", () => {
   it("parses the real token_prices map shape", async () => {
     const client = new CoinGeckoClient({
