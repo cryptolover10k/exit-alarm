@@ -1,0 +1,148 @@
+# Decisions
+
+Verified facts and choices made while building Exit Alarm. Every external
+API claim below was checked against the provider's current docs before
+coding (spec §14.2). Nothing here is from memory.
+
+## 2026-12-11 — Render, not VPS (Francis)
+
+Francis: "DO NOT use a VPS. Use Render instead." That replaces spec §3.1's
+"pm2 or systemd on the VPS, behind Caddy or nginx with HTTPS". Render
+provides HTTPS and process supervision, so Caddy/nginx/pm2/systemd are
+dropped from the architecture and docs. No reason beyond his instruction is
+claimed here.
+
+Implemented:
+- `render.yaml` blueprint at the repo root: one Render Web Service for
+  `apps/api`, one Render Background Worker for `apps/worker`, both from the
+  same repo, Node 20. Env vars are set in the Render dashboard, never in
+  `render.yaml` values.
+- Database: SQLite on local disk will NOT survive Render deploys/restarts
+  and cannot be shared between the API and worker services. The deployed
+  default is **Render Postgres** (managed, shared by both services via
+  `DATABASE_URL`), implemented in `packages/db` with the `pg` driver and
+  the same tables (wallets, link_codes, telegram_links, watched_tokens,
+  alerts, muted). Local dev needs a local Postgres (see
+  `packages/db/src/index.ts`); there is no SQLite fallback in code.
+- Free-tier limits to know about: Render Postgres free plan is 1 GB
+  storage, **expires 30 days after creation** (then a 14-day grace period
+  to move to a paid plan before deletion), no backups — upgrade to a paid
+  plan before the demo if the 30-day expiry matters. Background workers
+  have no free instance: the cheapest worker is $7/month (0.5 CPU /
+  512 MB, formerly Starter), same as the API service, so the deploy as
+  written in `render.yaml` costs $7 + $7/month compute, prorated by the
+  second. The free Web Service spins
+  down with inactivity (the same behaviour seen on GovMind's Render free
+  Hobby plan: 50 s+ delay on wake); the watcher runs in the Background
+  Worker, not the web service, so polling is not gated on web-service
+  wake-ups — but check the worker plan/limits before demo day.
+- Nothing is provisioned or deployed in this step. Deployment needs
+  Francis's explicit go-ahead (spec §14).
+
+## 2026-12-11 — Canonical domain: exitalarm.govmind.xyz (Francis)
+
+Francis: use `https://exitalarm.govmind.xyz` as the home / canonical site
+URL, NOT `https://exitalarm.verdiktlabs.site`. Applied everywhere:
+`.env.example` APP_BASE_URL, `apps/web` manifest (`start_url`, `scope`),
+webshell manifest URL (`https://exitalarm.govmind.xyz/manifest.webmanifest`),
+Telegram sell-link base URL, README live link, docs, and hardcoded links in
+the web app. The Render API/worker services stay on their
+`*.onrender.com` URLs behind this domain; no custom Render domain mapping
+is invented.
+
+Pending dashboard step for Francis: attach `exitalarm.govmind.xyz` to the
+web hosting project (Vercel — govmind.xyz DNS is Vercel-managed,
+ns1/ns2.vercel-dns.com). Precedent (countersign.govmind.xyz): the subdomain
+record existed and 404'd until attached to the Vercel project via the
+dashboard. Verify with a live HTTP check after attaching. No DNS change was
+attempted here, and nothing was deployed.
+
+## CoinGecko Pro API — verified 2026-12-11
+
+- Base: `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`,
+  Solana network id `solana`.
+- Confirmed endpoints (code in `packages/cg`):
+  - `GET /onchain/wallets/{address}/balances?networks=solana` (Analyst+,
+    top 50 holdings)
+  - `GET /onchain/simple/networks/solana/token_price/{addresses}` (all,
+    batch up to 30)
+  - `GET /onchain/networks/solana/tokens/{mint}/info`
+  - `GET /onchain/networks/solana/tokens/{mint}/pools`
+  - `GET /onchain/networks/solana/pools/{pool}/liquidity_events` (Analyst+)
+  - `GET /onchain/networks/solana/pools/{pool}/trades`
+  - `GET /onchain/networks/solana/tokens/{mint}/top_holders` (Analyst+)
+- Long Tail build window: 1–15 Dec 2026.
+- Budget (spec §4.1, confirm on the API dashboard): about 500 calls/min,
+  500k calls/month. The budget meter (`packages/cg/src/budget.ts`) counts
+  calls in-process and flips the watcher to 5-minute polling above 70% of
+  the monthly budget. Counts reset on process restart — the dashboard
+  figure is authoritative.
+
+## Jupiter Swap API — V2, not V6 — verified 2026-12-11
+
+- **V6 (`quote-api.jup.ag/v6`) is SUPERSEDED. Use Swap API V2 at
+  `https://api.jup.ag/swap/v2`.** The client (`apps/api/src/jupiter.ts`)
+  codes against V2, with a comment noting V1/V6 deprecation.
+- `GET /swap/v2/order` — quote; add `taker=<wallet>` to also get a
+  ready-to-sign transaction, omit `taker` for quote-only.
+- `POST /swap/v2/execute` — needs `requestId` + `signedTransaction`.
+- `GET /swap/v2/build` — raw instructions.
+- Keyless 0.5 rps; `x-api-key` header (`JUPITER_API_KEY`) raises limits.
+- Response fields used: `inAmount`, `outAmount`, `priceImpactPct`,
+  `routePlan`, `transaction`, `requestId`.
+- USDC mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, SOL mint
+  `So11111111111111111111111111111111111111112`.
+- The API builds swap transactions; it never signs (spec §6).
+
+## Telegram Bot API — verified 2026-12-11
+
+- `https://api.telegram.org/bot<TOKEN>/METHOD`, `sendMessage` with
+  `inline_keyboard` URL buttons, `parse_mode` MarkdownV2 (escaped per
+  spec §7), `/start <code>` deep link `https://t.me/<bot>?start=<code>`.
+- v1 uses long-polling `getUpdates` in the worker (simpler than a webhook,
+  no public webhook URL needed yet); the API also implements a webhook
+  handler (`POST /api/telegram/webhook`) for later. Webhook is a later
+  option, not the v1 path.
+
+## Solana Mobile webshell — verified 2026-12-11
+
+- `npx solana-mobile@latest webshell init --manifest https://exitalarm.govmind.xyz/manifest.webmanifest`,
+  then `webshell build` → `app/build/outputs/apk/release/app-release.apk`.
+- Needs JDK 17+ and Android SDK. Keystore passwords via
+  `SOLANA_MOBILE_KEYSTORE_PASSWORD` / `SOLANA_MOBILE_KEY_PASSWORD` env.
+- App id `xyz.govmind.exitalarm`.
+- No keystore is created in this step (needs a human backup decision) —
+  see `mobile/README.md`.
+
+## Worker alert values — design choice
+
+The worker sends the Telegram alert with the user's **real** balance and
+shown value (fetched from CoinGecko wallet balances, cached 120 s). The
+exit value is a fresh Jupiter quote that only the app/API can produce at
+alert time, so the worker does **not** invent one: the message says "open
+the app for a fresh sell quote" (`exitState: "unknown"` in
+`packages/core/src/telegram.ts`). Only an actual no-route result is worded
+as "no buyer at any price right now". The alert detail screen in the app
+fills in the exit value from a live quote.
+
+## A2 sold-fraction estimate — design choice
+
+CoinGecko exposes top-holder balances and pool trades, but not per-holder
+balance history. The worker estimates the sold fraction from fetched data
+only: `trade value / (holder's remaining balance value + trade value)`,
+where the balance value is `balance × last price`. It is an estimate, and
+is labelled as such in the worker source. If a holder's balance history
+becomes available, replace the estimate with the exact figure.
+
+## Fonts — design choice
+
+Fonts are bundled via `@fontsource` (Space Grotesk / Inter / IBM Plex
+Mono) so the app renders identically offline and in the webshell APK,
+with system fallbacks. No Google Fonts dependency at runtime.
+
+## Track: Consumer Apps — decided 2026-12-11 (Francis: "Yes")
+
+- Verified live from the Consumer Apps listing: "Does it have to be a mobile app? No. Web apps, extensions, bots, Blinks and widgets all count. Native Android apps go in the Seeker Mobile Apps track instead." And: "If they mainly use it to do something, enter Consumer."
+- The Seeker track rejects wrapped web apps verbatim: "Wrapped web apps are not accepted, including PWAs packaged with Bubblewrap or the Solana Mobile webshell."
+- Consequence: APK / dApp Store work is dropped from this submission. The webshell instructions in `mobile/README.md` are kept for a possible later step only. The Monday 19:00-22:00 APK/dApp Store block in the spec milestones is freed.
+- Consumer prizes (live page, corrected from an earlier $5,000/$3,500/$2,000 quote): 1st $3,000 USDC + 1-year Lite plan, 2nd $2,000 + Lite, 3rd $1,250 + Lite, 4th/5th 1-year Analyst plan only.
