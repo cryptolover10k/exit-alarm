@@ -264,14 +264,21 @@ export class CoinGeckoClient {
       `/onchain/networks/${CG_NETWORK}/tokens/${encodeURIComponent(mint)}/info`,
     );
     const a = (data.data?.attributes ?? {}) as Record<string, unknown>;
+    // CoinGecko returns these as STRINGS, not booleans: is_honeypot is
+    // "true" | "false" | "unknown", mint/freeze_authority are "yes" | "no".
+    // Boolean("unknown") and Boolean("no") are both true, so a naive
+    // Boolean() cast flags every token as a honeypot with authorities
+    // active (found live 2026-12-12: EATEST, LOONTIQ, REXHAT, IQ50, GRASS
+    // all returned "unknown" and all got false A4 alerts). Parse strictly.
+    const boolField = (v: unknown): boolean => v === true || v === "true" || v === "yes";
     const info: TokenInfo = {
       mint,
       name: String(a.name ?? ""),
       symbol: String(a.symbol ?? ""),
       decimals: Number(a.decimals ?? 0),
-      mintAuthorityActive: Boolean(a.mint_authority),
-      freezeAuthorityActive: Boolean(a.freeze_authority),
-      isHoneypot: Boolean(a.is_honeypot),
+      mintAuthorityActive: boolField(a.mint_authority),
+      freezeAuthorityActive: boolField(a.freeze_authority),
+      isHoneypot: boolField(a.is_honeypot),
       developerAddress: a.developer_address ? String(a.developer_address) : undefined,
       developerHoldingPercentage: a.developer_holding_percentage === undefined
         ? undefined
