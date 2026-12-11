@@ -153,43 +153,49 @@ export function Holdings({
                     <button
                       type="button"
                       onClick={() => (hasAlarm ? onOpenAlarm(h.mint) : onSell(h.mint))}
-                      className="flex w-full items-center gap-3 rounded-[18px] border border-border bg-surf p-3 text-left"
+                      className="block w-full rounded-[18px] border border-border bg-surf p-3 text-left"
                     >
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-surf2 font-display text-sm font-semibold">
-                        {h.symbol.slice(0, 3)}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-display text-[15px] font-semibold">
-                          {h.symbol}
-                          {showName && <span className="font-normal text-text2"> {h.name}</span>}
+                      {/* Line 1: icon + name + shown/exit values. The old
+                          one-line row (icon + name + balance + values + chip)
+                          could not fit a price and a holding amount at phone
+                          width — the values spilled over the balance. */}
+                      <span className="flex items-center gap-3">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-surf2 font-display text-sm font-semibold">
+                          {h.symbol.slice(0, 3)}
                         </span>
-                        <span className="block truncate font-mono text-xs text-text2">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-display text-[15px] font-semibold">
+                            {h.symbol}
+                            {showName && <span className="font-normal text-text2"> {h.name}</span>}
+                          </span>
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap text-right">
+                          <span
+                            className={`block font-mono text-sm ${
+                              holdingGap !== null && holdingGap > 0.3 ? "text-red-text line-through" : "text-text2"
+                            }`}
+                          >
+                            {usd(h.shownUsd)}
+                          </span>
+                          <span className={`block font-mono text-sm font-semibold ${h.exitUsd === null ? "text-muted" : "text-text"}`}>
+                            {h.exitUsd === null ? "No buyer" : usd(h.exitUsd)}
+                          </span>
+                        </span>
+                      </span>
+                      {/* Line 2: full holding amount + status chip. */}
+                      <span className="mt-2 flex items-center justify-between gap-2 pl-14">
+                        <span className="block min-w-0 flex-1 truncate font-mono text-xs text-text2">
                           {h.balance.toLocaleString("en-US", { maximumFractionDigits: 4 })} {h.symbol}
                         </span>
-                      </span>
-                      {/* shrink-0 + nowrap: a right-aligned "No buyer" wider
-                          than its box used to spill left over the balance
-                          (found live 2026-12-12, SOL + GRASS rows). */}
-                      <span className="shrink-0 whitespace-nowrap text-right">
-                        <span
-                          className={`block font-mono text-sm ${
-                            holdingGap !== null && holdingGap > 0.3 ? "text-red-text line-through" : "text-text2"
-                          }`}
-                        >
-                          {usd(h.shownUsd)}
+                        <span className="shrink-0">
+                          {hasAlarm ? (
+                            <StatusChip kind={hasAlarm.level === "amber" ? "amber" : "red"} label={hasAlarm.title} />
+                          ) : !h.watchable ? (
+                            <StatusChip kind="grey" label="No pool" />
+                          ) : (
+                            <StatusChip kind="green" label="Watching" />
+                          )}
                         </span>
-                        <span className={`block font-mono text-sm font-semibold ${h.exitUsd === null ? "text-muted" : "text-text"}`}>
-                          {h.exitUsd === null ? "No buyer" : usd(h.exitUsd)}
-                        </span>
-                      </span>
-                      <span className="shrink-0">
-                        {hasAlarm ? (
-                          <StatusChip kind={hasAlarm.level === "amber" ? "amber" : "red"} label={hasAlarm.title} />
-                        ) : !h.watchable ? (
-                          <StatusChip kind="grey" label="No pool" />
-                        ) : (
-                          <StatusChip kind="green" label="Watching" />
-                        )}
                       </span>
                     </button>
                   </li>
