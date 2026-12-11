@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+/* Design tokens (spec §8.2). Dark is the default theme. */
+:root,
+[data-theme="dark"] {
+  --bg: #0f1115;
+  --surf: #171a20;
+  --surf2: #1e222a;
+  --border: #2a2f38;
+  --text: #f5f5f2;
+  --text2: #b4bac4;
+  --muted: #8e95a0;
+  --primary: #f5f5f2;
+  --on-primary: #0f1115;
+  --red: #e5484d;
+  --red-text: #ff6369;
+  --red-bg: #2a1517;
+  --amber: #f5a524;
+  --amber-text: #f5b547;
+  --amber-bg: #2a2010;
+  --green: #30a46c;
+  --green-text: #4cc38a;
+  --green-bg: #12251b;
+}
+
+[data-theme="light"] {
+  --bg: #f5f5f2;
+  --surf: #ffffff;
+  --surf2: #f0f0ec;
+  --border: #e1e1dc;
+  --text: #0f1115;
+  --text2: #3e434b;
+  --muted: #5b6068;
+  --primary: #0f1115;
+  --on-primary: #f5f5f2;
+  --red: #e5484d;
+  --red-text: #c2292e;
+  --red-bg: #fcebec;
+  --amber: #f5a524;
+  --amber-text: #8f5300;
+  --amber-bg: #fdf3e1;
+  --green: #30a46c;
+  --green-text: #18794e;
+  --green-bg: #e6f4ec;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surf: var(--surf);
+  --color-surf2: var(--surf2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-text2: var(--text2);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-red: var(--red);
+  --color-red-text: var(--red-text);
+  --color-red-bg: var(--red-bg);
+  --color-amber: var(--amber);
+  --color-amber-text: var(--amber-text);
+  --color-amber-bg: var(--amber-bg);
+  --color-green: var(--green);
+  --color-green-text: var(--green-text);
+  --color-green-bg: var(--green-bg);
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Focus visibility (spec §8.6). */
+:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
