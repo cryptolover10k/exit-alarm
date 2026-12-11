@@ -1,0 +1,73 @@
+# Exit Alarm — VPS deploy (Docker Compose).
+# Lives in /opt/exit-alarm on the VPS, next to the shared Caddy proxy
+# (deploy-proxy-1, project "deploy" in /opt/janus/deploy). Rules:
+# - Own project, own volumes, own network. Never touch other projects.
+# - Postgres is internal-only: no published port.
+# - Only the web container joins the proxy's deploy_default network, with a
+#   fixed container_name so the shared Caddyfile can route to it by name.
+# - The API and worker run on the private exit-alarm network only.
+# - Secrets come from .env in this directory (never committed). The file is
+#   created on the server; see docs/DEPLOY-VPS.md for its contents.
+name: exit-alarm
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-exit_alarm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-exit_alarm}
+    volumes:
+      - exit-alarm-db:/var/lib/postgresql/data
+    networks:
+      - exit-alarm
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-exit_alarm} -d ${POSTGRES_DB:-exit_alarm}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 3000
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - exit-alarm
+
+  worker:
+    build:
+      context: .
+      target: worker
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - exit-alarm
+
+  web:
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    container_name: exit-alarm-web
+    networks:
+      - exit-alarm
+      - deploy_default
+
+networks:
+  exit-alarm:
+  deploy_default:
+    external: true
+
+volumes:
+  exit-alarm-db:
