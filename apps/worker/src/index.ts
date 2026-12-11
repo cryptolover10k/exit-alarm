@@ -95,7 +95,7 @@ async function watchToken(mint: string, symbol: string, knownPool: string | null
 
   const [events, trades, info, holders, prices] = await Promise.all([
     cg.poolLiquidityEvents(poolAddress),
-    cg.poolTrades(poolAddress),
+    cg.poolTrades(poolAddress).catch(() => []),
     cg.tokenInfo(mint).catch(() => null),
     cg.topHolders(mint).catch(() => []),
     cg.tokenPrices([mint]).catch(() => []),
