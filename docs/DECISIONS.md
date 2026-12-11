@@ -171,3 +171,35 @@ with system fallbacks. No Google Fonts dependency at runtime.
   Caddyfile (backup first) + graceful `caddy reload`, never a proxy
   restart. The three secrets for the server `.env` must be placed on
   the server by Francis — they cannot be read back from secure storage.
+
+## Blank page on first live deploy (2026-12-11, fixed same day)
+
+- Symptom: https://exitalarm.govmind.xyz loaded (HTTP 200, all JS/CSS
+  returned 200) but rendered a blank dark page; `#root` stayed empty.
+  Reproduced locally in headless Chromium against the built `dist/`.
+- Cause: the bundle contained TWO react-dom copies — 19.3.1 (the app's
+  own `createRoot` import, nested under `apps/web/node_modules`) and
+  16.14.0 (hoisted to the repo root for `@solana/wallet-adapter-react-ui`
+  and the Fractal/Keystone adapters pulled in by
+  `@solana/wallet-adapter-wallets`). React 19 removed
+  `__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED`, so react-dom 16
+  threw `TypeError: Cannot read properties of undefined (reading
+  'hasOwnProperty')` at module evaluation, before any render. Exact stack
+  captured via Chrome DevTools Protocol (index-BbR_vi43.js:485:37196,
+  `U3` <- `k3` module init).
+- Fix: (1) root `package.json` `overrides` pin `react` and `react-dom`
+  to 19.3.1; (2) the app now imports `PhantomWalletAdapter` /
+  `SolflareWalletAdapter` from their own packages instead of
+  `@solana/wallet-adapter-wallets`, so the Fractal/Keystone chain (and
+  its old React copies) is no longer installed at all; (3) lockfile +
+  `node_modules` regenerated from scratch (incremental `npm install`
+  kept re-installing the hoisted 16.14.0 — overrides only took effect
+  after deleting BOTH `node_modules` and `package-lock.json`).
+- Verified: single react-dom 19.3.1 in the tree (`npm ls` clean), `npm
+  run build` exit 0, Vitest 39/39, headless Chromium renders the Welcome
+  screen (`#root` inner length 3363, zero exceptions; only the harmless
+  "MWA not registered" desktop warning).
+- Lesson: always render-check the built web app in a real browser before
+  calling a deploy done — HTTP 200 from the server proves nothing about
+  the app starting. Never trust `npm ls` "deduped" copies of React;
+  one React copy in the bundle is a hard requirement.
