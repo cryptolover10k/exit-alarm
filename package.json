@@ -1,1 +1,27 @@
-{"description":"Exit Alarm — watches the tokens you already hold and messages your phone the moment liquidity is pulled. Know before it's gone.","engines":{"node":">=20"},"name":"exit-alarm","private":true,"scripts":{"build":"npm run build --workspaces --if-present","build:api":"npm run build -w @exit-alarm/api","build:cg":"npm run build -w @exit-alarm/cg","build:core":"npm run build -w @exit-alarm/core","build:web":"npm run build -w @exit-alarm/web","build:worker":"npm run build -w @exit-alarm/worker","dev:api":"npm run dev -w @exit-alarm/api","dev:web":"npm run dev -w @exit-alarm/web","dev:worker":"npm run dev -w @exit-alarm/worker","find-backtests":"npx tsx scripts/find-backtests.ts","test":"npm run test -w @exit-alarm/core","typecheck":"npm run typecheck --workspaces --if-present"},"version":"0.1.0","workspaces":["apps/*","packages/*"]}
+{
+  "description": "Exit Alarm \u2014 watches the tokens you already hold and messages your phone the moment liquidity is pulled. Know before it's gone.",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "exit-alarm",
+  "private": true,
+  "scripts": {
+    "build": "npm run build -w @exit-alarm/core && npm run build -w @exit-alarm/cg && npm run build -w @exit-alarm/db && npm run build -w @exit-alarm/telegram && npm run build -w @exit-alarm/api && npm run build -w @exit-alarm/worker && npm run build -w @exit-alarm/web",
+    "build:api": "npm run build -w @exit-alarm/api",
+    "build:cg": "npm run build -w @exit-alarm/cg",
+    "build:core": "npm run build -w @exit-alarm/core",
+    "build:web": "npm run build -w @exit-alarm/web",
+    "build:worker": "npm run build -w @exit-alarm/worker",
+    "dev:api": "npm run dev -w @exit-alarm/api",
+    "dev:web": "npm run dev -w @exit-alarm/web",
+    "dev:worker": "npm run dev -w @exit-alarm/worker",
+    "find-backtests": "npx tsx scripts/find-backtests.ts",
+    "test": "npm run test -w @exit-alarm/core",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}
