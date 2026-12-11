@@ -285,3 +285,43 @@ with system fallbacks. No Google Fonts dependency at runtime.
   escapeMarkdownV2 (or a validator in tests) — template-literal
   escaping and Telegram's escaping are different rules and they
   silently disagree.
+
+## Watcher could not evaluate Francis's tokens (2026-12-11, fixed same day)
+
+- Symptom: /status correctly listed 10 watched tokens, but the worker
+  log showed every token check failing each cycle (8 of 10), so no
+  alert could ever have fired. The bot listing tokens is NOT proof the
+  watcher can evaluate them.
+- Two distinct causes, both verified live with the real key:
+  1. 5 tokens (HJ1F, 5H3w, 9WZe, DFYd, GXey) return HTTP 404 from
+     `GET /onchain/networks/solana/tokens/{mint}/pools` — and 404 from
+     token info and top_holders too. CoinGecko does not know these
+     tokens in its onchain index at all (only the wallet-balances and
+     price endpoints know them). They are genuinely unwatchable via
+     CoinGecko; Helius (already connected) is the future gap-filler.
+  2. 3 tokens (REXHAT, LOONTIQ, GRASS) resolve to a pool, but
+     `GET .../pools/{pool}/liquidity_events` returns HTTP 400:
+     "Liquidity events are not tracked for this network or DEX."
+     Verified: the REXHAT pool (CyDX...) is a Raydium pool. The
+     control (PumpSwap CLAVTOSHI pool, full address) returns events
+     fine. So A1 (liquidity pulled) can only fire on DEXes CoinGecko
+     tracks events for; Raydium pools are blind for A1. Trades DO work
+     for the Raydium pool, so A2/A3 can still run there.
+- Bug in the watcher: `watchToken` had no catch on `tokenPools`,
+  `poolLiquidityEvents` or `poolTrades`, so one failing endpoint
+  aborted the whole token — including the rules that had good data.
+  It also re-asked the failing endpoints every 90 s cycle, which
+  would have burned ~46% of the 500k monthly budget on 404/400s.
+- Fix (`packages/cg/src/client.ts`, `apps/worker/src/index.ts`):
+  `tokenPools` returns [] on 404 and `poolLiquidityEvents` returns []
+  on 400, both cached 30 min (deterministic per token/pool). The
+  worker also catches `poolTrades` failures. Net effect: unknown
+  tokens are skipped quietly; Raydium-pool tokens are evaluated on
+  A2/A3/A4 from trades; PumpSwap-style tokens keep full A1 coverage.
+  The backtest endpoint already handles empty pools cleanly
+  ("No pool found for this token"), so the client change is safe
+  there. Regression tests: cg 5/5 (new 404/400 + caching tests).
+- Honest coverage statement for the demo: /status lists what the
+  wallet holds; only tokens with a CoinGecko-indexed pool on a
+  tracked DEX get the full A1 liquidity-pull alarm. Say so in the
+  video/README rather than implying all 10 are fully covered.
