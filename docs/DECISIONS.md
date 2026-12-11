@@ -244,3 +244,44 @@ with system fallbacks. No Google Fonts dependency at runtime.
 - Lesson: verify EVERY external endpoint's real response shape against
   the live API before coding its parser — the docs' example shapes
   were wrong for these two endpoints.
+
+## Telegram replies rejected by MarkdownV2 (2026-12-11, fixed same day)
+
+- Symptom: Francis tapped the bot link in the app and sent /start at
+  18:52 WAT; the bot stayed silent. The worker log showed one error at
+  17:52:40Z: `Telegram sendMessage failed: Bad Request: can't parse
+  entities: Character '.' is reserved and must be escaped`.
+- What actually happened: the link SUCCEEDED — telegram_links has his
+  wallet 3v...ge1 with chat id 1020632848, created 17:52:40Z. Only the
+  confirmation reply failed to send, so the bot looked dead.
+- Root cause (three variants of one mistake — hand-built MarkdownV2):
+  1. `formatLinkConfirmation` had a RAW "." after the closing backtick
+     of the wallet code span, plus two `\'` escapes (apostrophe is not a
+     reserved character). Telegram rejects both.
+  2. In a template literal, \` is just an escaped backtick — the
+     backslash is consumed, so the runtime string had BARE backticks
+     around the wallet address. A literal \` for Telegram needs \\\` in
+     source. (The test caught this: the first fix still failed.)
+  3. `formatAlertMessage` had `\≈`, `\ —` and `\·` — backslash before
+     characters that are not reserved, all invalid escapes. Any real
+     alert would have failed to send the same way, so this bug would
+     have killed the app's core feature at the first alert.
+- Fix (`packages/core/src/telegram.ts`): confirmation rewritten with no
+  apostrophes and every dot escaped; alert text uses plain ≈, — and ·
+  (none are reserved). The worker now also answers a bare /start (it
+  used to stay silent — no "start" branch) with instructions, built via
+  escapeMarkdownV2. The API webhook handler uses the same formatter,
+  so it is fixed too.
+- Regression tests: `packages/core/test/telegram.test.ts` (4 tests) with
+  a validator that enforces Telegram's exact rule on the produced text
+  (backslash only before a reserved char; reserved chars only after a
+  backslash). Verified: core 43/43, cg 3/3, `npm run build` exit 0.
+- Follow-up found while verifying: watched_tokens is EMPTY — Francis
+  linked Telegram but has not loaded Holdings since the fix, so no
+  tokens are watched and no alert can fire yet. He needs to open
+  Holdings in the app first, then /status in Telegram should list his
+  tokens.
+- Lesson: never hand-escape MarkdownV2. Build message text through
+  escapeMarkdownV2 (or a validator in tests) — template-literal
+  escaping and Telegram's escaping are different rules and they
+  silently disagree.
