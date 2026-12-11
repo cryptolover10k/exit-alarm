@@ -286,9 +286,22 @@ export class CoinGeckoClient {
     const key = `pools:${mint}`;
     const cached = this.cacheGet<PoolSummary[]>(key);
     if (cached) return cached;
-    const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
-      `/onchain/networks/${CG_NETWORK}/tokens/${encodeURIComponent(mint)}/pools`,
-    );
+    let data: { data?: { attributes?: Record<string, unknown> }[] };
+    try {
+      data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+        `/onchain/networks/${CG_NETWORK}/tokens/${encodeURIComponent(mint)}/pools`,
+      );
+    } catch (err) {
+      // 404 = CoinGecko has no pools for this token (not in its onchain
+      // index). Deterministic, so return [] and cache it for 30 min —
+      // otherwise the watcher re-asks every 90 s and burns budget.
+      // (Found live 2026-12-11: 5 of Francis's 10 tokens 404 here.)
+      if (err instanceof CoinGeckoError && err.status === 404) {
+        this.cacheSet(key, [], 30 * 60_000);
+        return [];
+      }
+      throw err;
+    }
     const rows = (data.data ?? []).map((row) => {
       const a = (row.attributes ?? {}) as Record<string, unknown>;
       return {
@@ -307,10 +320,23 @@ export class CoinGeckoClient {
     const key = `liq:${pool}:${limit}`;
     const cached = this.cacheGet<LiquidityEvent[]>(key);
     if (cached) return cached;
-    const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
-      `/onchain/networks/${CG_NETWORK}/pools/${encodeURIComponent(pool)}/liquidity_events`,
-      { limit: String(limit) },
-    );
+    let data: { data?: { attributes?: Record<string, unknown> }[] };
+    try {
+      data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+        `/onchain/networks/${CG_NETWORK}/pools/${encodeURIComponent(pool)}/liquidity_events`,
+        { limit: String(limit) },
+      );
+    } catch (err) {
+      // 400 "Liquidity events are not tracked for this network or DEX"
+      // (verified live 2026-12-11: Raydium pools, e.g. REXHAT/SOL).
+      // Deterministic per pool, so return [] and cache it for 30 min —
+      // A1 cannot fire for this pool, but the other rules still run.
+      if (err instanceof CoinGeckoError && err.status === 400) {
+        this.cacheSet(key, [], 30 * 60_000);
+        return [];
+      }
+      throw err;
+    }
     const rows = (data.data ?? []).map((row) => {
       const a = (row.attributes ?? {}) as Record<string, unknown>;
       const kind = String(a.kind ?? a.event_type ?? "");
