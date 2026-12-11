@@ -146,3 +146,28 @@ with system fallbacks. No Google Fonts dependency at runtime.
 - The Seeker track rejects wrapped web apps verbatim: "Wrapped web apps are not accepted, including PWAs packaged with Bubblewrap or the Solana Mobile webshell."
 - Consequence: APK / dApp Store work is dropped from this submission. The webshell instructions in `mobile/README.md` are kept for a possible later step only. The Monday 19:00-22:00 APK/dApp Store block in the spec milestones is freed.
 - Consumer prizes (live page, corrected from an earlier $5,000/$3,500/$2,000 quote): 1st $3,000 USDC + 1-year Lite plan, 2nd $2,000 + Lite, 3rd $1,250 + Lite, 4th/5th 1-year Analyst plan only.
+
+## 2026-12-11 — VPS, not Render (Francis changed his mind)
+
+- Francis at ~15:57 WAT: "Yes vps" — supersedes the 13:13 "Use render"
+  decision above. Reason: the VPS already exists and Render's Background
+  Worker has no free tier ($14/mo Starter for API + worker, card needed).
+- VPS: Ubuntu 24.04.5 LTS, Oracle, 2 vCPU / 12 GB RAM / 45 GB disk,
+  Docker 29.9.2, no Node/Postgres/nginx, passwordless sudo. SSH from Muse
+  via `~/workspace/ssh-via-proxy.sh` (HTTP CONNECT through the VM egress
+  proxy; plain ssh is reset; ssh needs explicit `-i ~/.ssh/id_ed25519`).
+- Other projects on the VPS (surveyed 2026-12-11, do not harm): shared
+  Caddy 2.11.7 proxy `deploy-proxy-1` owns 80/443 (compose project
+  "deploy" at /opt/janus/deploy, currently no active sites — Forma and
+  Styx were removed 2026-12-08); `ariadne-crawler` exited; /opt holds
+  Janus, Ikenga worker, Ariadne, Inquest, backups. Janus and Styx have
+  NO containers or processes — only files remain.
+- Consequence: `render.yaml` stays in the repo unused. Deploy is
+  `Dockerfile` + `docker-compose.yml` + `deploy/nginx.conf` +
+  `deploy/Caddyfile.snippet` (see `docs/DEPLOY-VPS.md`): own Compose
+  project in /opt/exit-alarm, own volumes/network, Postgres
+  internal-only, web container joins the proxy's `deploy_default`
+  network as `exit-alarm-web`, one route block appended to the shared
+  Caddyfile (backup first) + graceful `caddy reload`, never a proxy
+  restart. The three secrets for the server `.env` must be placed on
+  the server by Francis — they cannot be read back from secure storage.
