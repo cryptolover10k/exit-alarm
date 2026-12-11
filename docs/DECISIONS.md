@@ -351,9 +351,15 @@ with system fallbacks. No Google Fonts dependency at runtime.
 - Root cause 3 (the overlap): the values column had no `shrink-0` /
   `whitespace-nowrap`, so a right-aligned "No buyer" wider than its
   squeezed box spilled left over the balance. The middle column was
-  squeezed to ~21 px by the 164 px chip. Fix: values `shrink-0
+  squeezed to ~21 px by the 164 px chip. First fix: values `shrink-0
   whitespace-nowrap`, balance line `truncate`, shorter chip, and the
-  name is hidden when it duplicates the symbol.
+  name is hidden when it duplicates the symbol. That stopped the
+  overlap, but Francis was right that one line still cannot hold a
+  price and a holding amount at phone width (names still truncated).
+  Final fix (same night): the row is now two lines — line 1 icon +
+  name + shown/exit values, line 2 full holding amount + status chip
+  — so the amount is never truncated and the values have their own
+  column. Verified at 360 px and 390 px in headless Chromium.
 - Regression tests: cg 7/7 (new tokenInfo string-field tests). Layout
   verified at 390 px in headless Chromium before/after (see repro
   notes in the chat, 2026-12-12).
