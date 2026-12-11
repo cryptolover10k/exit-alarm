@@ -191,20 +191,29 @@ export class CoinGeckoClient {
     const key = `balances:${address}`;
     const cached = this.cacheGet<WalletBalance[]>(key);
     if (cached) return cached;
-    const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+    // Real shape (verified live 2026-12-11): a single object, NOT an array:
+    // { data: { type: "wallet_balance", attributes: { balances: [
+    //   { address, symbol, name, decimals, balance_raw, balance,
+    //     price_usd, value_usd, ... } ] } } }
+    // (The old code expected data.data to be an array and threw
+    // "map is not a function" on the live response.)
+    const data = await this.get<{
+      data?: { attributes?: { balances?: Record<string, unknown>[] } };
+    }>(
       `/onchain/wallets/${encodeURIComponent(address)}/balances`,
       { networks: CG_NETWORK },
     );
-    const rows = (data.data ?? []).map((row) => {
-      const a = (row.attributes ?? {}) as Record<string, unknown>;
-      const token = (a.token ?? {}) as Record<string, unknown>;
+    const rows = (data.data?.attributes?.balances ?? []).map((b) => {
       return {
-        mint: String(token.address ?? ""),
-        symbol: String(token.symbol ?? ""),
-        name: String(token.name ?? ""),
-        balance: String(a.balance ?? "0"),
-        decimals: Number(token.decimals ?? 0),
-        valueUsd: a.value_usd === undefined ? undefined : Number(a.value_usd),
+        mint: String(b.address ?? ""),
+        symbol: String(b.symbol ?? ""),
+        name: String(b.name ?? ""),
+        balance: String(b.balance_raw ?? "0"),
+        decimals: Number(b.decimals ?? 0),
+        valueUsd:
+          b.value_usd === undefined || b.value_usd === null
+            ? undefined
+            : Number(b.value_usd),
       } satisfies WalletBalance;
     });
     this.cacheSet(key, rows, 120_000);
@@ -223,19 +232,23 @@ export class CoinGeckoClient {
         batches.push(...cached);
         continue;
       }
-      const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+      // Real shape (verified live 2026-12-11): a single object, NOT an array:
+      // { data: { type: "simple_token_price",
+      //   attributes: { token_prices: { "<mint>": "<price>" } } } }
+      // No 24h change in this endpoint, so change24h stays undefined.
+      // (The old code expected data.data to be an array and threw
+      // "map is not a function" on the live response.)
+      const data = await this.get<{
+        data?: { attributes?: { token_prices?: Record<string, string> } };
+      }>(
         `/onchain/simple/networks/${CG_NETWORK}/token_price/${batch.join(",")}`,
       );
-      const rows = (data.data ?? []).map((row) => {
-        const a = (row.attributes ?? {}) as Record<string, unknown>;
-        return {
-          mint: String(a.token_address ?? ""),
-          priceUsd: Number(a.token_price_usd ?? 0),
-          change24h: a.price_change_percentage_24h === undefined
-            ? undefined
-            : Number(a.price_change_percentage_24h) / 100,
-        } satisfies TokenPrice;
-      });
+      const prices = data.data?.attributes?.token_prices ?? {};
+      const rows = Object.entries(prices).map(([mint, price]) => ({
+        mint,
+        priceUsd: Number(price ?? 0),
+        change24h: undefined,
+      }) satisfies TokenPrice);
       this.cacheSet(key, rows, 120_000);
       batches.push(...rows);
     }
