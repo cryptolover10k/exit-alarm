@@ -1,0 +1,359 @@
+/**
+ * CoinGecko Pro API client (spec §4).
+ *
+ * Base: https://pro-api.coingecko.com/api/v3
+ * Auth: header `x-cg-pro-api-key` (key from env, never in the repo).
+ * Network id for Solana: `solana`.
+ *
+ * Verified endpoints (see docs/DECISIONS.md):
+ * - GET /onchain/wallets/{address}/balances?networks=solana (Analyst+)
+ * - GET /onchain/simple/networks/solana/token_price/{addresses} (all, batch up to 30)
+ * - GET /onchain/networks/solana/tokens/{mint}/info
+ * - GET /onchain/networks/solana/tokens/{mint}/pools
+ * - GET /onchain/networks/solana/pools/{pool}/liquidity_events (Analyst+)
+ * - GET /onchain/networks/solana/pools/{pool}/trades
+ * - GET /onchain/networks/solana/tokens/{mint}/top_holders (Analyst+)
+ *
+ * Behaviour: in-memory TTL cache (at least the refresh interval in §4.1),
+ * 429 handling with exponential backoff, and every call counted on the
+ * budget meter. Throws a clear error when the API key is missing.
+ */
+
+import { BudgetMeter } from "./budget.js";
+
+export const CG_BASE = "https://pro-api.coingecko.com/api/v3";
+export const CG_NETWORK = "solana";
+
+export interface WalletBalance {
+  mint: string;
+  symbol: string;
+  name: string;
+  balance: string; // raw amount as string (token units, not lamports-adjusted)
+  decimals: number;
+  /** USD value at the last price, if CoinGecko returned one. */
+  valueUsd?: number;
+}
+
+export interface TokenPrice {
+  mint: string;
+  priceUsd: number;
+  /** 24h change as a fraction, if present. */
+  change24h?: number;
+}
+
+export interface TokenInfo {
+  mint: string;
+  name: string;
+  symbol: string;
+  decimals: number;
+  /** Mint authority still active (can dilute). */
+  mintAuthorityActive: boolean;
+  freezeAuthorityActive: boolean;
+  isHoneypot: boolean;
+  developerAddress?: string;
+  developerHoldingPercentage?: number;
+}
+
+export interface PoolSummary {
+  poolAddress: string;
+  name: string;
+  reserveUsd: number;
+  /** 24h volume in USD, if present. */
+  volume24hUsd?: number;
+}
+
+export interface LiquidityEvent {
+  type: "add" | "remove";
+  /** USD value of the event. */
+  valueUsd: number;
+  /** Unix seconds. */
+  timestamp: number;
+  tx?: string;
+  actor?: string;
+}
+
+export interface PoolTrade {
+  tx: string;
+  trader: string;
+  /** "buy" | "sell" from the pool's perspective (buy = trader buys token). */
+  side: "buy" | "sell";
+  valueUsd: number;
+  priceUsd: number;
+  timestamp: number;
+}
+
+export interface TopHolder {
+  address: string;
+  /** Share of total supply (0-1). */
+  supplyShare: number;
+  balance: string;
+}
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+export class CoinGeckoError extends Error {
+  constructor(
+    message: string,
+    public readonly status?: number,
+  ) {
+    super(message);
+    this.name = "CoinGeckoError";
+  }
+}
+
+export interface CoinGeckoClientOptions {
+  apiKey: string;
+  /** Monthly call limit for the budget meter (default 500k, Analyst). */
+  monthlyLimit?: number;
+  /** Shared budget meter; a new one is created if not provided. */
+  budget?: BudgetMeter;
+  /** fetch implementation override (tests). */
+  fetchImpl?: typeof fetch;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export class CoinGeckoClient {
+  private readonly apiKey: string;
+  private readonly budget: BudgetMeter;
+  private readonly fetchImpl: typeof fetch;
+  private readonly cache = new Map<string, CacheEntry<unknown>>();
+
+  constructor(opts: CoinGeckoClientOptions) {
+    if (!opts.apiKey) {
+      throw new CoinGeckoError(
+        "COINGECKO_API_KEY is not set. Set it in .env (CoinGecko Pro, Analyst plan) — see .env.example.",
+      );
+    }
+    this.apiKey = opts.apiKey;
+    this.budget = opts.budget ?? new BudgetMeter(opts.monthlyLimit);
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+  }
+
+  get budgetSnapshot() {
+    return this.budget.snapshot();
+  }
+
+  private cacheGet<T>(key: string): T | undefined {
+    const entry = this.cache.get(key) as CacheEntry<T> | undefined;
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      this.cache.delete(key);
+      return undefined;
+    }
+    return entry.value;
+  }
+
+  private cacheSet<T>(key: string, value: T, ttlMs: number): void {
+    this.cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  }
+
+  /**
+   * One GET with 429 backoff (up to 3 retries: 1s, 2s, 4s) and budget
+   * counting. Only 429s are retried; other errors throw immediately.
+   */
+  private async get<T>(path: string, params?: Record<string, string>): Promise<T> {
+    const url = new URL(`${CG_BASE}${path}`);
+    for (const [k, v] of Object.entries(params ?? {})) url.searchParams.set(k, v);
+
+    let lastError: Error | undefined;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      this.budget.recordCall();
+      const res = await this.fetchImpl(url.toString(), {
+        headers: { "x-cg-pro-api-key": this.apiKey, accept: "application/json" },
+      });
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get("retry-after") ?? "0");
+        const waitMs = retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt;
+        lastError = new CoinGeckoError(
+          `CoinGecko rate limited (429) on ${path}; backing off ${waitMs}ms`,
+          429,
+        );
+        await sleep(waitMs);
+        continue;
+      }
+      if (!res.ok) {
+        throw new CoinGeckoError(
+          `CoinGecko ${path} failed: HTTP ${res.status}`,
+          res.status,
+        );
+      }
+      return (await res.json()) as T;
+    }
+    throw lastError ?? new CoinGeckoError(`CoinGecko ${path} failed after retries`);
+  }
+
+  /** Wallet balances on Solana (Analyst+). Top 50 holdings. */
+  async walletBalances(address: string): Promise<WalletBalance[]> {
+    const key = `balances:${address}`;
+    const cached = this.cacheGet<WalletBalance[]>(key);
+    if (cached) return cached;
+    const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+      `/onchain/wallets/${encodeURIComponent(address)}/balances`,
+      { networks: CG_NETWORK },
+    );
+    const rows = (data.data ?? []).map((row) => {
+      const a = (row.attributes ?? {}) as Record<string, unknown>;
+      const token = (a.token ?? {}) as Record<string, unknown>;
+      return {
+        mint: String(token.address ?? ""),
+        symbol: String(token.symbol ?? ""),
+        name: String(token.name ?? ""),
+        balance: String(a.balance ?? "0"),
+        decimals: Number(token.decimals ?? 0),
+        valueUsd: a.value_usd === undefined ? undefined : Number(a.value_usd),
+      } satisfies WalletBalance;
+    });
+    this.cacheSet(key, rows, 120_000);
+    return rows;
+  }
+
+  /** Token prices, batched up to 30 mints per call (all plans). */
+  async tokenPrices(mints: string[]): Promise<TokenPrice[]> {
+    if (mints.length === 0) return [];
+    const batches: TokenPrice[] = [];
+    for (let i = 0; i < mints.length; i += 30) {
+      const batch = mints.slice(i, i + 30);
+      const key = `prices:${batch.join(",")}`;
+      const cached = this.cacheGet<TokenPrice[]>(key);
+      if (cached) {
+        batches.push(...cached);
+        continue;
+      }
+      const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+        `/onchain/simple/networks/${CG_NETWORK}/token_price/${batch.join(",")}`,
+      );
+      const rows = (data.data ?? []).map((row) => {
+        const a = (row.attributes ?? {}) as Record<string, unknown>;
+        return {
+          mint: String(a.token_address ?? ""),
+          priceUsd: Number(a.token_price_usd ?? 0),
+          change24h: a.price_change_percentage_24h === undefined
+            ? undefined
+            : Number(a.price_change_percentage_24h) / 100,
+        } satisfies TokenPrice;
+      });
+      this.cacheSet(key, rows, 120_000);
+      batches.push(...rows);
+    }
+    return batches;
+  }
+
+  /** Token info: mint/freeze authority, honeypot flag, developer holding. */
+  async tokenInfo(mint: string): Promise<TokenInfo> {
+    const key = `info:${mint}`;
+    const cached = this.cacheGet<TokenInfo>(key);
+    if (cached) return cached;
+    const data = await this.get<{ data?: { attributes?: Record<string, unknown> } }>(
+      `/onchain/networks/${CG_NETWORK}/tokens/${encodeURIComponent(mint)}/info`,
+    );
+    const a = (data.data?.attributes ?? {}) as Record<string, unknown>;
+    const info: TokenInfo = {
+      mint,
+      name: String(a.name ?? ""),
+      symbol: String(a.symbol ?? ""),
+      decimals: Number(a.decimals ?? 0),
+      mintAuthorityActive: Boolean(a.mint_authority),
+      freezeAuthorityActive: Boolean(a.freeze_authority),
+      isHoneypot: Boolean(a.is_honeypot),
+      developerAddress: a.developer_address ? String(a.developer_address) : undefined,
+      developerHoldingPercentage: a.developer_holding_percentage === undefined
+        ? undefined
+        : Number(a.developer_holding_percentage),
+    };
+    this.cacheSet(key, info, 30 * 60_000);
+    return info;
+  }
+
+  /** Main pools for a token (reserve in USD). */
+  async tokenPools(mint: string): Promise<PoolSummary[]> {
+    const key = `pools:${mint}`;
+    const cached = this.cacheGet<PoolSummary[]>(key);
+    if (cached) return cached;
+    const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+      `/onchain/networks/${CG_NETWORK}/tokens/${encodeURIComponent(mint)}/pools`,
+    );
+    const rows = (data.data ?? []).map((row) => {
+      const a = (row.attributes ?? {}) as Record<string, unknown>;
+      return {
+        poolAddress: String(a.address ?? ""),
+        name: String(a.name ?? ""),
+        reserveUsd: Number(a.reserve_in_usd ?? 0),
+        volume24hUsd: a.volume_usd_24h === undefined ? undefined : Number(a.volume_usd_24h),
+      } satisfies PoolSummary;
+    });
+    this.cacheSet(key, rows, 30 * 60_000);
+    return rows;
+  }
+
+  /** Liquidity events (add/remove) for a pool (Analyst+). */
+  async poolLiquidityEvents(pool: string, limit = 100): Promise<LiquidityEvent[]> {
+    const key = `liq:${pool}:${limit}`;
+    const cached = this.cacheGet<LiquidityEvent[]>(key);
+    if (cached) return cached;
+    const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+      `/onchain/networks/${CG_NETWORK}/pools/${encodeURIComponent(pool)}/liquidity_events`,
+      { limit: String(limit) },
+    );
+    const rows = (data.data ?? []).map((row) => {
+      const a = (row.attributes ?? {}) as Record<string, unknown>;
+      const kind = String(a.kind ?? a.event_type ?? "");
+      return {
+        type: kind.toLowerCase().includes("add") ? "add" : "remove",
+        valueUsd: Number(a.value_usd ?? a.amount_usd ?? 0),
+        timestamp: Number(a.timestamp ?? a.block_timestamp ?? 0),
+        tx: a.tx_hash ? String(a.tx_hash) : undefined,
+        actor: a.address ? String(a.address) : undefined,
+      } satisfies LiquidityEvent;
+    });
+    this.cacheSet(key, rows, 60_000);
+    return rows;
+  }
+
+  /** Recent trades on a pool. */
+  async poolTrades(pool: string, limit = 100): Promise<PoolTrade[]> {
+    const key = `trades:${pool}:${limit}`;
+    const cached = this.cacheGet<PoolTrade[]>(key);
+    if (cached) return cached;
+    const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+      `/onchain/networks/${CG_NETWORK}/pools/${encodeURIComponent(pool)}/trades`,
+      { limit: String(limit) },
+    );
+    const rows = (data.data ?? []).map((row) => {
+      const a = (row.attributes ?? {}) as Record<string, unknown>;
+      return {
+        tx: String(a.tx_hash ?? ""),
+        trader: String(a.trader_address ?? a.address ?? ""),
+        side: String(a.kind ?? "").toLowerCase().includes("sell") ? "sell" : "buy",
+        valueUsd: Number(a.volume_usd ?? a.value_usd ?? 0),
+        priceUsd: Number(a.price_usd ?? 0),
+        timestamp: Number(a.block_timestamp ?? a.timestamp ?? 0),
+      } satisfies PoolTrade;
+    });
+    this.cacheSet(key, rows, 120_000);
+    return rows;
+  }
+
+  /** Top holders for a token (Analyst+). */
+  async topHolders(mint: string): Promise<TopHolder[]> {
+    const key = `holders:${mint}`;
+    const cached = this.cacheGet<TopHolder[]>(key);
+    if (cached) return cached;
+    const data = await this.get<{ data?: { attributes?: Record<string, unknown> }[] }>(
+      `/onchain/networks/${CG_NETWORK}/tokens/${encodeURIComponent(mint)}/top_holders`,
+    );
+    const rows = (data.data ?? []).map((row) => {
+      const a = (row.attributes ?? {}) as Record<string, unknown>;
+      return {
+        address: String(a.address ?? ""),
+        supplyShare: Number(a.percentage_of_supply ?? a.share ?? 0) / 100,
+        balance: String(a.balance ?? "0"),
+      } satisfies TopHolder;
+    });
+    this.cacheSet(key, rows, 30 * 60_000);
+    return rows;
+  }
+}
