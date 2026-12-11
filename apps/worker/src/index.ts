@@ -303,6 +303,14 @@ async function pollTelegramOnce(): Promise<void> {
         await unlinkTelegram(pool, wallet);
         await telegram.sendMessage(chatId, "Alarms off\\. Your chat id has been removed\\. Open Exit Alarm to link again\\.");
       }
+    } else if (cmd.command === "start") {
+      // Bare /start with no link code (the code branch above already
+      // handled /start <code>): point the user back to the app instead
+      // of staying silent.
+      await telegram.sendMessage(
+        chatId,
+        escapeMarkdownV2("No link code in that message. Open Exit Alarm and tap Turn on phone alarms to get a new one."),
+      );
     }
   }
 }
