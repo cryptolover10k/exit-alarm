@@ -1,0 +1,74 @@
+# Render blueprint for Exit Alarm (see docs/DECISIONS.md, 2026-12-11).
+# Deploy is a dashboard action by the human — nothing here provisions
+# anything on its own, and NO secrets are stored in this file.
+# Env vars are set in the Render dashboard, never in render.yaml values.
+#
+# Services:
+#   exit-alarm-api     — Render Web Service (Hono API, apps/api)
+#   exit-alarm-worker  — Render Background Worker (watcher + Telegram, apps/worker)
+#   exit-alarm-db      — Render Postgres (shared by both services)
+# The web app (apps/web) is deployed separately (see README §8):
+#   attach exitalarm.govmind.xyz to the web hosting project (Vercel).
+
+services:
+  - type: web
+    name: exit-alarm-api
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm run build -w @exit-alarm/core && npm run build -w @exit-alarm/cg && npm run build -w @exit-alarm/db && npm run build -w @exit-alarm/telegram && npm run build -w @exit-alarm/api
+    startCommand: npm run start -w @exit-alarm/api
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: exit-alarm-db
+          property: connectionString
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: APP_BASE_URL
+        value: https://exitalarm.govmind.xyz
+
+  - type: worker
+    name: exit-alarm-worker
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm run build -w @exit-alarm/core && npm run build -w @exit-alarm/cg && npm run build -w @exit-alarm/db && npm run build -w @exit-alarm/telegram && npm run build -w @exit-alarm/worker
+    startCommand: npm run start -w @exit-alarm/worker
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: exit-alarm-db
+          property: connectionString
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: APP_BASE_URL
+        value: https://exitalarm.govmind.xyz
+
+databases:
+  - name: exit-alarm-db
+    plan: free
+    # Free Render Postgres: 1 GB storage, expires 30 days after creation
+    # (14-day grace to move to a paid plan before deletion), no backups.
+    # Upgrade to a paid plan before the demo if the 30-day expiry matters.
+    # Background workers have no free instance: the worker service below
+    # is on the $7/month Starter plan, as is the API web service.
