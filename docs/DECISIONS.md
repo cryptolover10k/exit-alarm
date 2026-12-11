@@ -203,3 +203,44 @@ with system fallbacks. No Google Fonts dependency at runtime.
   calling a deploy done — HTTP 200 from the server proves nothing about
   the app starting. Never trust `npm ls` "deduped" copies of React;
   one React copy in the bundle is a hard requirement.
+
+## Holdings 500: CoinGecko response shapes (2026-12-11, fixed same day)
+
+- Symptom: after the blank-page fix, connecting a wallet showed
+  "Couldn't read your tokens. Request failed: 500". API log:
+  `TypeError: (data.data ?? []).map is not a function` at
+  `CoinGeckoClient.walletBalances`.
+- Cause: two Onchain endpoints return a single OBJECT under `data`,
+  not the array the code assumed (it was written from the
+  GeckoTerminal-style shape):
+  - `GET /onchain/wallets/{address}/balances` returns
+    `{ data: { type: "wallet_balance",
+      attributes: { balances: [{ address, symbol, name, decimals,
+      balance_raw, balance, price_usd, value_usd, ... }] } } }`.
+    `data.data` is an object, so `.map` threw.
+  - `GET /onchain/simple/networks/solana/token_price/{mints}` returns
+    `{ data: { type: "simple_token_price",
+      attributes: { token_prices: { "<mint>": "<price>" } } } }`
+    (no 24h change in this endpoint).
+  Both shapes verified live 2026-12-11 with the real key (test wallet
+  Fyod7DTnRkNALxUDJAdMpKDxHs2CU32bRqv2GRNnRUWE).
+- Fix (`packages/cg/src/client.ts`): `walletBalances` reads
+  `data.data.attributes.balances[]` and maps `address` -> mint,
+  `balance_raw` -> balance (raw units; the holdings handler divides by
+  10 ** decimals), `value_usd` -> valueUsd. `tokenPrices` reads the
+  `token_prices` map; `change24h` stays undefined.
+- The other array-based parsers (pools, liquidity events, trades, top
+  holders) are NOT affected — `poolLiquidityEvents` was proven live by
+  the backtest fetch. The holdings handler already catches per-holding
+  Jupiter failures, so only these two parsers could 500 the request.
+- Regression tests: `packages/cg/src/client.test.ts` (3 tests, mocked
+  fetch with the real recorded shapes) + `vitest` devDep for the cg
+  package; root `npm test` now runs core + cg. Verified: cg 3/3, core
+  39/39, `npm run build` exit 0.
+- Side note: the worker logged sporadic `telegram poll error: fetch
+  failed` 16:41-17:12 UTC, then silent (polling succeeding) for 70+
+  min; `getMe` from inside the worker container works. Treated as
+  transient; watch it when testing Telegram linking.
+- Lesson: verify EVERY external endpoint's real response shape against
+  the live API before coding its parser — the docs' example shapes
+  were wrong for these two endpoints.
