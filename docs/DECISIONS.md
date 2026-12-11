@@ -325,3 +325,35 @@ with system fallbacks. No Google Fonts dependency at runtime.
   wallet holds; only tokens with a CoinGecko-indexed pool on a
   tracked DEX get the full A1 liquidity-pull alarm. Say so in the
   video/README rather than implying all 10 are fully covered.
+
+## 2026-12-12 — Holdings display: false "Liquidity pulled" chips + overlapping values
+- Symptom (Francis's screenshot, 2026-12-12 ~00:25 WAT): LOONTIQ, REXHAT,
+  IQ50 showed red "Liquidity pulled" chips, and the SOL/GRASS rows had
+  "No buyer" overlapping the balance. Reproduced at 390 px in headless
+  Chromium against the live bundle + real API responses.
+- Root cause 1 (the chips): CoinGecko's token-info endpoint returns
+  `is_honeypot`, `mint_authority`, `freeze_authority` as STRINGS
+  ("true"/"false"/"unknown", "yes"/"no"), not booleans. The parser did
+  `Boolean(a.is_honeypot)`, and `Boolean("unknown")` is true — so every
+  token whose status was "unknown" got a false A4 "Can't sell" alert.
+  Verified live: EATEST, LOONTIQ, REXHAT, IQ50, GRASS all return
+  "unknown". All 37 A4 rows in the DB were false positives and were
+  deleted. Fix: parse strictly (`=== true || === "true" || === "yes"`).
+  Same lesson as the holdings-500 bug: verify EVERY endpoint's real
+  response shape against the live API before coding its parser.
+- Root cause 2 (the chips, again): the Holdings chip hardcoded the label
+  "Liquidity pulled" for ANY open alert, so the A4s displayed as A1s.
+  And `listAlerts` returns the last 50 rows with no time filter, so a
+  chip stayed red forever once any alert had fired. Fix: chip shows the
+  alert's real level + title, and "open" means an alert in the last
+  24 h (a live condition re-fires every 30 min, so it stays red while
+  live). The "Not watchable: no pool" label was shortened to "No pool".
+- Root cause 3 (the overlap): the values column had no `shrink-0` /
+  `whitespace-nowrap`, so a right-aligned "No buyer" wider than its
+  squeezed box spilled left over the balance. The middle column was
+  squeezed to ~21 px by the 164 px chip. Fix: values `shrink-0
+  whitespace-nowrap`, balance line `truncate`, shorter chip, and the
+  name is hidden when it duplicates the symbol.
+- Regression tests: cg 7/7 (new tokenInfo string-field tests). Layout
+  verified at 390 px in headless Chromium before/after (see repro
+  notes in the chat, 2026-12-12).
