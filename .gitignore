@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/
+dist/
+*.keystore
+*.apk
+*.aab
+.DS_Store
+*.log
+coverage/
+apps/web/dist/
+apps/web/node_modules/
+*.tsbuildinfo
