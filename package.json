@@ -16,7 +16,7 @@
     "dev:web": "npm run dev -w @exit-alarm/web",
     "dev:worker": "npm run dev -w @exit-alarm/worker",
     "find-backtests": "npx tsx scripts/find-backtests.ts",
-    "test": "npm run test -w @exit-alarm/core",
+    "test": "npm run test -w @exit-alarm/core && npm run test -w @exit-alarm/cg",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "version": "0.1.0",
