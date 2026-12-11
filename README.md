@@ -40,11 +40,13 @@ Your phone (browser or Seeker)
  │    React + Vite, Solana wallet adapter
  └─ Telegram app  ◄── alerts ──┐
                                │
-Render                         │
+VPS (Docker Compose)           │
+ ├─ Web (nginx) ── serves the React app, proxies /api/* to the API
  ├─ API (Node + Hono)  ◄── web app: holdings, quotes, settings, link Telegram
  ├─ Watcher worker (Node) ── every 60–120 s ──► CoinGecko Pro API
  │        rules engine A1–A4 ──► alerts table ──► Telegram Bot API
- └─ Postgres (shared by API + worker)
+ └─ Postgres (shared by API + worker, internal-only)
+Shared Caddy proxy terminates HTTPS for exitalarm.govmind.xyz.
 Jupiter Swap API V2 ◄── quote + swap tx (built server-side, signed in the wallet)
 Solana RPC ◄── fallback balances, send/confirm
 ```
@@ -130,15 +132,13 @@ Built in this repo (tests passing — see below):
   (`apps/web`), `render.yaml` blueprint, backtest finder stub.
 
 Still needs the human (nothing here is provisioned or deployed):
-- **CoinGecko Pro API key**, **Telegram bot token** (create the bot with
-  @BotFather), **Solana RPC URL**, optional **Jupiter API key** — set in
-  `.env` locally and in the Render dashboard for deploy.
-- **Deploy**: create the Render services from `render.yaml`, attach the
-  Render Postgres database, set env vars in the dashboard.
-  **Attach `exitalarm.govmind.xyz` to the web hosting project (Vercel,
-  dashboard step)** — govmind.xyz DNS is Vercel-managed; the subdomain
-  404s until attached (same as countersign.govmind.xyz). Verify with a
-  live HTTP check afterwards.
+- **CoinGecko Pro API key**, **Telegram bot token**, **Solana RPC URL**,
+  optional **Jupiter API key** — set in `.env` on the VPS for deploy
+  (see `docs/DEPLOY-VPS.md`).
+- **Deploy**: Docker Compose on the VPS (see below). Point
+  `exitalarm.govmind.xyz` at the VPS IP first — govmind.xyz DNS is
+  Vercel-managed — then add the route to the shared Caddy proxy.
+  Verify with a live HTTP check afterwards.
 - **Demo token + pool** and any SOL spending: explicit go-ahead required
   (spec §14).
 - **Track: Consumer Apps** (locked in 2026-12-11 by Francis). No APK and no
@@ -159,7 +159,7 @@ npm run build          # all packages + apps
 Local dev needs a Postgres instance (e.g.
 `docker run -e POSTGRES_PASSWORD=dev -p 5432:5432 postgres:16`) with
 `DATABASE_URL` pointed at it — SQLite is not used (it would not survive
-Render restarts or share between services).
+restarts or share between services).
 
 ```bash
 npm run dev:api        # Hono API on :3000
@@ -167,21 +167,22 @@ npm run dev:worker     # watcher + Telegram polling
 npm run dev:web        # Vite dev server on :5173 (proxies /api to :3000)
 ```
 
-## Deploy (Render)
+## Deploy (VPS, Docker Compose)
 
-1. Push the repo to GitHub.
-2. In the Render dashboard: **New → Blueprint**, point it at the repo.
-   `render.yaml` creates `exit-alarm-api` (Web Service),
-   `exit-alarm-worker` (Background Worker) and `exit-alarm-db`
-   (Postgres, free plan — 1 GB, expires 30 days after creation; upgrade before the
-   demo if that matters).
-3. Set the env vars in the dashboard: `COINGECKO_API_KEY`,
-   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `SOLANA_RPC_URL`,
-   `JUPITER_API_KEY` (optional). `DATABASE_URL` is wired automatically
-   from the database; `APP_BASE_URL` is set in the blueprint.
-4. Deploy. Check `/api/health` on the API's `*.onrender.com` URL.
-5. Deploy the web app separately and attach `exitalarm.govmind.xyz` to
-   it (see "Status" above).
+Full steps in `docs/DEPLOY-VPS.md`. Short version:
+
+1. Push the repo to GitHub (done — `cryptolover10k/exit-alarm`).
+2. On the VPS: clone to `/opt/exit-alarm`, create `.env` with the secrets.
+3. Point `exitalarm.govmind.xyz` at the VPS IP (govmind.xyz DNS is
+   Vercel-managed).
+4. `docker compose up -d --build`, then append the block from
+   `deploy/Caddyfile.snippet` to the shared Caddyfile
+   (`/opt/janus/deploy/Caddyfile`, backup first) and graceful reload:
+   `docker exec deploy-proxy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
+5. Check `https://exitalarm.govmind.xyz/api/health`.
+
+`render.yaml` is kept in the repo but unused — Francis switched the deploy
+from Render to the VPS on 2026-12-11 (see `docs/DECISIONS.md`).
 
 ## Seeker APK — not part of this submission
 
