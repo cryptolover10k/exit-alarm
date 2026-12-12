@@ -11,7 +11,8 @@ import { Alarms, AlarmDetail } from "./screens/Alarms";
 import { Sell } from "./screens/Sell";
 import { Replay } from "./screens/Replay";
 import { Settings, type Theme } from "./screens/Settings";
-import { api } from "./lib/api";
+import { api, type SignedAuth } from "./lib/api";
+import { signAction, type AuthAction } from "./lib/auth";
 
 import "@solana/wallet-adapter-react-ui/styles.css";
 
@@ -32,7 +33,7 @@ function readTheme(): Theme {
 }
 
 function Shell() {
-  const { publicKey, connected } = useWallet();
+  const { publicKey, connected, signMessage } = useWallet();
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [watchAddress, setWatchAddress] = useState<string | null>(() =>
     localStorage.getItem("exit-alarm-watch-address"),
@@ -94,14 +95,54 @@ function Shell() {
     [wallet],
   );
 
+  // Wallet-signed action proof. Returns null for read-only watchers
+  // (no key to sign with — they use Telegram commands instead) and for
+  // wallets without signMessage. Throws if the user rejects signing.
+  const authFor = useCallback(
+    async (
+      action: AuthAction,
+      fields: { mint?: string; hours?: number } = {},
+    ): Promise<SignedAuth | null> => {
+      if (!connected || !signMessage || !wallet) return null;
+      return signAction(signMessage, wallet, action, fields);
+    },
+    [connected, signMessage, wallet],
+  );
+
   const unlink = useCallback(async () => {
     if (!wallet) return;
-    if (!window.confirm("Unlink Telegram and delete your watched data?")) return;
-    await api.unlink(wallet).catch(() => undefined);
+    if (readOnly) {
+      // No key to sign with: forgetting locally is all the app can do.
+      // Server data and the Telegram link need the owner — /stop in
+      // Telegram removes the chat, or connect the wallet to delete.
+      if (
+        !window.confirm(
+          "Forget this watched address on this device? Your Telegram link and server data stay — send /stop in Telegram to remove the chat, or connect the wallet to delete everything.",
+        )
+      ) {
+        return;
+      }
+      setWatchAddress(null);
+      localStorage.removeItem("exit-alarm-watch-address");
+      setScreen({ name: "welcome" });
+      return;
+    }
+    if (!window.confirm("Unlink Telegram and delete your watched data? Your wallet will ask you to sign to prove it's yours.")) return;
+    try {
+      const auth = await authFor("unlink");
+      if (!auth) {
+        window.alert("This wallet can't sign messages. Send /stop in Telegram to unlink instead.");
+        return;
+      }
+      await api.unlink(wallet, auth);
+    } catch {
+      window.alert("Unlink didn't go through — nothing was deleted. Try again, or send /stop in Telegram.");
+      return;
+    }
     setWatchAddress(null);
     localStorage.removeItem("exit-alarm-watch-address");
     setScreen({ name: "welcome" });
-  }, [wallet]);
+  }, [wallet, readOnly, authFor]);
 
   const showNav = wallet !== null && screen.name !== "sell" && screen.name !== "alarm";
 
@@ -127,6 +168,8 @@ function Shell() {
         <AlarmDetail
           alertId={screen.id}
           wallet={wallet}
+          readOnly={readOnly}
+          authFor={authFor}
           onBack={() => setScreen({ name: "alarms" })}
           onSell={(mint) => setScreen({ name: "sell", mint })}
         />
@@ -160,7 +203,14 @@ function Shell() {
       ) : screen.name === "replay" ? (
         <Replay />
       ) : (
-        <Settings wallet={wallet} theme={theme} onTheme={setTheme} onUnlink={unlink} />
+        <Settings
+          wallet={wallet}
+          readOnly={readOnly}
+          authFor={authFor}
+          theme={theme}
+          onTheme={setTheme}
+          onUnlink={unlink}
+        />
       )}
 
       {showNav && <BottomNav tab={tab} onTab={goTab} />}
