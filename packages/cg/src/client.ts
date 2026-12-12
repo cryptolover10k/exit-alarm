@@ -89,6 +89,16 @@ export interface TopHolder {
   balance: string;
 }
 
+export interface OhlcvCandle {
+  /** Candle start, unix seconds. */
+  timestamp: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volumeUsd: number;
+}
+
 interface CacheEntry<T> {
   value: T;
   expiresAt: number;
@@ -427,6 +437,43 @@ export class CoinGeckoClient {
         balance: String(a.balance ?? "0"),
       } satisfies TopHolder;
     });
+    this.cacheSet(key, rows, 30 * 60_000);
+    return rows;
+  }
+
+  /**
+   * Minute OHLCV candles for a pool, oldest first.
+   * Real shape, verified live 2026-12-12 (CLAVTOSHI pool):
+   * { data: { attributes: { ohlcv_list: [[ts, o, h, l, c, v], ...] } } },
+   * newest first. The endpoint returns at most the 100 most recent
+   * trade-minutes and ignores before_timestamp (also verified live), so
+   * old events can fall out of the window — callers must degrade
+   * honestly when no candle covers the event.
+   */
+  async poolOhlcvMinute(pool: string): Promise<OhlcvCandle[]> {
+    const key = `ohlcv1m:${pool}`;
+    const cached = this.cacheGet<OhlcvCandle[]>(key);
+    if (cached) return cached;
+    const data = await this.get<{
+      data?: { attributes?: { ohlcv_list?: unknown } };
+    }>(`/onchain/networks/${CG_NETWORK}/pools/${encodeURIComponent(pool)}/ohlcv/minute`, {
+      aggregate: "1",
+      limit: "100",
+      currency: "usd",
+    });
+    const list = data.data?.attributes?.ohlcv_list;
+    const rows: OhlcvCandle[] = (Array.isArray(list) ? list : [])
+      .filter((r): r is number[] => Array.isArray(r) && r.length >= 6)
+      .map((r) => ({
+        timestamp: Number(r[0]),
+        open: Number(r[1]),
+        high: Number(r[2]),
+        low: Number(r[3]),
+        close: Number(r[4]),
+        volumeUsd: Number(r[5]),
+      }))
+      .filter((c) => Number.isFinite(c.timestamp) && c.timestamp > 0)
+      .sort((a, b) => a.timestamp - b.timestamp);
     this.cacheSet(key, rows, 30 * 60_000);
     return rows;
   }
