@@ -31,15 +31,27 @@ that A1 beats the crash.
 
 ## For judges in 60 seconds
 
-- **Demo token:** TEST, the team's own test token (demo not recorded yet —
-  see `docs/DEMO.md`).
-- **Alert:** the phone gets a Telegram message with the numbers ("72% of
-  the pool removed in 3 min. Your 1,000,000 TEST could sell for about
-  $4.10 now (was $14.80).") and a **Sell to USDC** button.
+- **Live app:** https://exitalarm.govmind.xyz — connect a wallet or watch
+  any address read-only, link Telegram, open the **Replay** tab.
+- **Demo token:** EATEST (`GHhMWFkQSJ1nMLRqASwMMCRSCngpM3GL7WDtqDj5E5AC`),
+  my own test token. On 2026-12-12 I created a PumpSwap pool with it,
+  held it in my main wallet, then pulled 100% of the liquidity myself
+  ([pull tx](https://solscan.io/tx/2SjXakMvaz8G4bh7Kwsg2ciSJyuWovLBG2aTyjYM7Rywn7QYQQQ8yz2n53W8CKYXqWj6vMaLEHiDHihVrgRouk4N)).
+  Full record, every transaction, in `docs/DEMO.md`.
+- **Alert:** the real Telegram alert that fired read "100% of the pool was
+  removed in 1 minute. Removed about $34 from the pool." with a Solscan
+  link and a **Sell to USDC** button. Honest timing: that first alert
+  took 15m46s because a CoinGecko parser bug (wrong field names, ISO
+  timestamps) had to be found and fixed mid-rehearsal; the corrected
+  alert fired on the next 90-second poll cycle. Expected path now:
+  CoinGecko indexing lag plus up to one 90-second poll.
 - **Backtest:** the Replay tab replays real past liquidity-pull events
-  through the same rules. Two are fetched and documented in
-  `docs/DEMO.md`: CLAVTOSHI ($2,293 pulled 2026-12-11, −99.5% in 60 min)
-  and qrBTC ($10,839 pulled 2026-12-10, −98.5% in the same minute).
+  through the same rules — two are one tap away, no mint pasting needed:
+  CLAVTOSHI (`DRaaXQnaphZQxbJZH5uQ5bv38MXk7eZh8e8LfFBnpump`, $2,293
+  pulled 2026-12-11, price −99.5% within the hour) and qrBTC
+  (`8Pxu2hGvvpfrDkCMYor4Psa2iWzQJMLvH3TGXQbupump`, $10,839 pulled
+  2026-12-10, −98.5% in the same minute). Same remover wallet both
+  times. Details in `docs/DEMO.md`.
 
 ## How it works
 
@@ -132,25 +144,23 @@ for what was verified and when.
 - A2's sold fraction is estimated from fetched trade + holder-balance data
   (see `docs/DECISIONS.md`).
 
-## Status — what is built, what needs the human
+## Status — live
+
+Live at https://exitalarm.govmind.xyz since 2026-12-11 (Docker Compose on
+a VPS behind a shared Caddy proxy; `docs/DEPLOY-VPS.md`). Telegram bot
+@ExitAlarmGovMindBot is linked and alerting; the EATEST live-pull
+rehearsal is done and documented in `docs/DEMO.md`.
 
 Built in this repo (tests passing — see below):
 - Rules engine A1–A4 with fixtures (`packages/core`), CoinGecko client
   with cache + budget meter (`packages/cg`), Postgres schema
   (`packages/db`), Hono API (`apps/api`), watcher + Telegram polling
   worker (`apps/worker`), React web app with all §8 screens
-  (`apps/web`), `render.yaml` blueprint, backtest finder stub.
+  (`apps/web`).
+- Alarm-changing actions (mute, pause, unlink, re-link) require a wallet
+  signature — one-time nonce, 5-minute expiry — or the linked Telegram
+  chat. Nobody can silence someone else's alarms with a bare request.
 
-Still needs the human (nothing here is provisioned or deployed):
-- **CoinGecko Pro API key**, **Telegram bot token**, **Solana RPC URL**,
-  optional **Jupiter API key** — set in `.env` on the VPS for deploy
-  (see `docs/DEPLOY-VPS.md`).
-- **Deploy**: Docker Compose on the VPS (see below). Point
-  `exitalarm.govmind.xyz` at the VPS IP first — govmind.xyz DNS is
-  Vercel-managed — then add the route to the shared Caddy proxy.
-  Verify with a live HTTP check afterwards.
-- **Demo token + pool** and any SOL spending: explicit go-ahead required
-  (spec §14).
 - **Track: Consumer Apps** (locked in 2026-12-11 by Francis). No APK and no
   dApp Store submission for this entry — the Seeker track rejects wrapped
   web apps, and Consumer Apps accepts web apps and bots. The webshell
@@ -162,7 +172,7 @@ Still needs the human (nothing here is provisioned or deployed):
 ```bash
 cp .env.example .env   # fill in COINGECKO_API_KEY, TELEGRAM_BOT_TOKEN, DATABASE_URL
 npm install
-npm test               # Vitest, packages/core
+npm test               # Vitest: core rules, CoinGecko parsers, API auth
 npm run build          # all packages + apps
 ```
 
