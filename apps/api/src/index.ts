@@ -421,6 +421,18 @@ app.get("/api/backtest/:mint", async (c) => {
   let liquidityLeftUsd: number | null = null;
   if (a1) {
     const eventAtSec = Math.floor(a1.eventAt / 1000);
+    // Anchor "before" to the FIRST removal in the alert window, not the
+    // last: CLAVTOSHI's removals span 09:29:49-09:30:02 and the crash
+    // candle starts 09:28, so anchoring to the last removal put the
+    // "before" price inside the crash ($0.0000037 instead of $0.00035,
+    // found live 2026-12-12).
+    const windowStartSec = Math.floor(replayNow / 1000) - 3600;
+    const removals = events.filter(
+      (e) => e.type === "remove" && e.timestamp >= windowStartSec && e.timestamp <= eventAtSec,
+    );
+    const firstRemovalAtSec = removals.length
+      ? Math.min(...removals.map((e) => e.timestamp))
+      : eventAtSec;
     // Reserve as it stood right after the pull: current reserve, undone
     // for adds/removes that happened after the alert's last removal.
     let left = mainPool.reserveUsd;
@@ -430,7 +442,7 @@ app.get("/api/backtest/:mint", async (c) => {
     liquidityLeftUsd = Math.max(0, left);
 
     const candles = await cg.poolOhlcvMinute(mainPool.poolAddress).catch(() => []);
-    const before = [...candles].reverse().find((c) => c.timestamp <= eventAtSec - 120);
+    const before = [...candles].reverse().find((c) => c.timestamp <= firstRemovalAtSec - 120);
     const after =
       candles.find((c) => c.timestamp >= eventAtSec + 3600) ??
       [...candles].reverse().find((c) => c.timestamp > eventAtSec);
@@ -443,7 +455,7 @@ app.get("/api/backtest/:mint", async (c) => {
       const beforePrice = priceBefore;
       sameMinuteCrash = candles.some(
         (c) =>
-          c.timestamp >= eventAtSec - 180 &&
+          c.timestamp >= firstRemovalAtSec - 180 &&
           c.timestamp <= eventAtSec + 120 &&
           c.close <= beforePrice * 0.5,
       );
