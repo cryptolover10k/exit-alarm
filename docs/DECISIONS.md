@@ -403,3 +403,44 @@ the dead tokens have no events, so the worker had never processed one.
   The video script's "under two minutes" line was wrong and is removed
   (see docs/DEMO.md for the full rehearsal record). The loop's steady-state
   latency is the 90 s poll cycle + CoinGecko's event-indexing lag.
+
+## 2026-12-12 — Judge review: honest A1 framing + signed actions
+
+An external judge review (12 Dec 2026) found two real problems; both are
+fixed and the reasoning is recorded here.
+
+- **A1 does not fire "before the crash".** The project's own backtests
+  prove it: qrBTC fell −98.5% in the same minute candle as the pull;
+  CLAVTOSHI's next candle was already crashed. A liquidity pull IS the
+  crash, and the watcher polls every 90 s after CoinGecko indexes the
+  event, so the A1 alert arrives after the fall. The honest value:
+  within minutes you know it happened, with proof (amount, share of
+  pool, remover, Solscan links), so you can sell whatever liquidity is
+  left (qrBTC still had $1,288 after an 89% pull) instead of holding a
+  dead token unaware. The early warnings are A2 (developer/top holder
+  selling) and A3 (sell pressure). README, video script, voiceover and
+  description corrected; "Know before it's gone" stays as a brand line
+  only. The demo video was re-rendered (2:03) before upload.
+- **Anyone could silence anyone's alarms.** `POST /api/mute`,
+  `/api/pause`, `/api/unlink` took only `{ wallet }` — one request
+  could pause a victim's alarms for 7 days or delete their data, and
+  `/api/link` issued codes for any wallet (re-linking a victim's
+  wallet to your chat silences them). Fix: wallet-signed actions. The
+  server issues a one-time nonce (5-min TTL) with the exact message to
+  sign — action, wallet, detail (mint/hours), nonce, expiry — stored
+  server-side; the wallet signs via `signMessage`; the API atomically
+  consumes the nonce (exactly once, only for that wallet + action,
+  only before expiry), checks the detail matches, and verifies the
+  ed25519 signature (Node built-in crypto, hand-rolled base58, no new
+  dependencies). Unsigned or replayed requests get a plain-language
+  401. Read-only ("watch an address") users cannot sign, so they manage
+  alarms from the linked Telegram chat (`/pause 24h`, `/mute SYMBOL`,
+  `/stop`) where owning the chat is the proof. First-time linking
+  stays unsigned so watch-address onboarding works; RE-linking an
+  already-linked wallet requires a signature. Residual risk, stated
+  plainly: if an attacker links a never-linked wallet to their own
+  chat before the owner does, they receive that (public) wallet's
+  alerts until the owner re-links with a signature, which replaces
+  them. The unused Telegram webhook route was removed — the worker
+  polls `getUpdates`, and an unauthenticated webhook handler was a
+  liability with no user.
