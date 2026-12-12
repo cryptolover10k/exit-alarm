@@ -363,3 +363,43 @@ with system fallbacks. No Google Fonts dependency at runtime.
 - Regression tests: cg 7/7 (new tokenInfo string-field tests). Layout
   verified at 390 px in headless Chromium before/after (see repro
   notes in the chat, 2026-12-12).
+
+## 2026-12-12 — EATEST rehearsal: two bugs the live pull caught
+
+The rehearsal (pool pulled 00:49:37 WAT, $34.45 out) produced no alert for
+10 minutes, then a wrong one. Both bugs were in code that had never seen a
+real remove-liquidity event: the Raydium tokens' events endpoint 400s and
+the dead tokens have no events, so the worker had never processed one.
+
+- **Bug 1 — event/trade parser read the wrong field names
+  (`packages/cg/src/client.ts`).** CoinGecko onchain events carry
+  `volume_in_usd` (not `value_usd`) and `block_timestamp` as an ISO string
+  (not unix seconds). The parser read `value_usd` → 0 and
+  `Number("2026-12-11T23:49:36Z")` → NaN, so every event fell outside every
+  time window and rules A1–A3 could never fire. The pull WAS indexed by
+  CoinGecko (verified by curl); the app just couldn't see it. Fix:
+  `volume_in_usd` + a `toUnixSeconds` helper (ISO or unix). Same fix for
+  trades: `volume_in_usd`, trader `tx_from_address`, token price
+  `price_to_in_usd` on buys / `price_from_in_usd` on sells (the old
+  `price_usd` field doesn't exist, so A3's price condition could never
+  fire either). Regression tests use the real recorded EATEST event and
+  REXHAT trade shapes. Lesson (again): verify EVERY endpoint's real
+  response shape against the live API before coding its parser — the docs'
+  example shapes were wrong for wallet-balances, token-price, token-info
+  string booleans, and now events/trades.
+- **Bug 2 — A1 share divided by the drained reserve
+  (`packages/core/src/rules.ts`).** `removedShare = removed / currentReserve`
+  is fine for a partial pull but absurd for a total one: the EATEST pool's
+  reserve after the pull was $0.00000356, so the first alert read
+  "968660973% of the pool was removed". Fix: share of the reserve as it
+  stood before the removals, `removed / (current + removed)`, capped at
+  100%. The bad alert row was deleted and the fixed watcher re-fired it
+  ("100% of the pool was removed in 1 minute. Removed about $34 from the
+  pool.") inside the 60-min window. Test fixtures updated to model
+  post-removal reserves, plus an EATEST regression test (removed $34.45,
+  reserve $0.00000356 → "100%").
+- **Honest timing:** pull 00:49:37 WAT → first alert 01:05:23 WAT
+  (15 min 46 s, first ~14 min lost to bug 1) → corrected alert 01:12:00 WAT.
+  The video script's "under two minutes" line was wrong and is removed
+  (see docs/DEMO.md for the full rehearsal record). The loop's steady-state
+  latency is the 90 s poll cycle + CoinGecko's event-indexing lag.
