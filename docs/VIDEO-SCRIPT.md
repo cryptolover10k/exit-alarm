@@ -45,7 +45,7 @@ reserve within 60 min):
 - Price fell **−99.5% within 60 min** ($0.000262 → $0.00000121 low;
   the 09:30 candle was already $0.00000128).
 - Voiceover: "The pull is the crash — within the hour the price was
-  down 99.5%. Exit Alarm tells you the minute it happens, shows you
+  down over 99%. Exit Alarm tells you the minute it happens, shows you
   the proof, and lets you sell what's left — here, $1,343 was still
   in the pool." (Corrected 2026-12-12: an earlier draft claimed the
   alarm fires "before the price falls"; the project's own data shows
@@ -108,11 +108,11 @@ token can't be sold — with a one-tap sell to USDC you sign yourself.
 
 In this demo (all real footage, no simulations):
 - A real CLAVTOSHI liquidity pull on 11 Dec 2026: $2,293 removed
-  against $1,343 left in the pool, price down 99.5% within the hour.
+  against $1,343 left in the pool, price down over 99% within the hour.
   The pull is the crash; the alarm tells you it happened, with proof,
   so you can sell what's left.
 - The same wallet pulled $10,839 from qrBTC the day before; price
-  down 98.5% in the same minute.
+  down about 99% in the same minute.
 - A Telegram alert with the numbers, and a Jupiter V2 sell quote the
   user signs in their own wallet.
 
