@@ -89,6 +89,21 @@ CREATE TABLE IF NOT EXISTS muted (
   PRIMARY KEY (wallet_address, mint)
 );
 
+-- One-time nonces for wallet-signed actions (link/mute/pause/unlink).
+-- The exact message the wallet signs is stored, so verification never
+-- depends on re-formatting. No FK: a nonce can be issued before the
+-- wallet row exists (first link). 5-minute TTL, single use.
+CREATE TABLE IF NOT EXISTS auth_nonces (
+  nonce TEXT PRIMARY KEY,
+  wallet_address TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '-',
+  message TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE INDEX IF NOT EXISTS idx_alerts_wallet ON alerts(wallet_address, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_mint_code ON alerts(mint, code, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_watched_mint ON watched_tokens(mint);
@@ -352,4 +367,56 @@ export async function isMuted(
 
 export async function deleteWalletData(pool: pg.Pool, walletAddress: string): Promise<void> {
   await pool.query("DELETE FROM wallets WHERE address = $1", [walletAddress]);
+}
+
+// ---------------------------------------------------------------------------
+// Auth nonces (wallet-signed actions: link / mute / pause / unlink)
+// ---------------------------------------------------------------------------
+
+export interface AuthNonceRow {
+  nonce: string;
+  wallet_address: string;
+  action: string;
+  detail: string;
+  message: string;
+  expires_at: Date;
+  used_at: Date | null;
+}
+
+export async function createAuthNonce(
+  pool: pg.Pool,
+  walletAddress: string,
+  action: string,
+  detail: string,
+  nonce: string,
+  message: string,
+  expiresAt: Date,
+): Promise<void> {
+  // Opportunistic cleanup so the table cannot grow without bound.
+  await pool.query("DELETE FROM auth_nonces WHERE expires_at < now()");
+  await pool.query(
+    "INSERT INTO auth_nonces(nonce, wallet_address, action, detail, message, expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
+    [nonce, walletAddress, action, detail, message, expiresAt.toISOString()],
+  );
+}
+
+/**
+ * Atomically consume a nonce: succeeds exactly once, only for the wallet
+ * and action it was issued to, and only before expiry. Returns the stored
+ * row (with the exact message to verify) or null.
+ */
+export async function consumeAuthNonce(
+  pool: pg.Pool,
+  nonce: string,
+  walletAddress: string,
+  action: string,
+): Promise<AuthNonceRow | null> {
+  const { rows } = await pool.query<AuthNonceRow>(
+    `UPDATE auth_nonces SET used_at = now()
+     WHERE nonce = $1 AND wallet_address = $2 AND action = $3
+       AND used_at IS NULL AND expires_at > now()
+     RETURNING *`,
+    [nonce, walletAddress, action],
+  );
+  return rows[0] ?? null;
 }
