@@ -21,6 +21,14 @@ pulls liquidity or a big holder dumps.
   quote, price impact and fee. **Your wallet signs. Exit Alarm never holds
   your money and never auto-sells.**
 
+Honest timing: a liquidity pull is itself the crash — the price falls in
+the same minute. The A1 alarm tells you it happened, with proof (amount,
+share of pool, remover, Solscan links), so you can sell whatever liquidity
+is left instead of holding a dead token unaware. The early warnings are
+A2 (developer/top holder selling) and A3 (sell pressure), which often come
+before a pull. "Know before it's gone" is the brand line, not a promise
+that A1 beats the crash.
+
 ## For judges in 60 seconds
 
 - **Demo token:** TEST, the team's own test token (demo not recorded yet —
@@ -114,8 +122,9 @@ for what was verified and when.
 
 ## Limits
 
-- Polling interval 60–120 s per token (up to 5 min above 70% budget), so
-  alerts arrive within ~2 minutes, not instantly.
+- Polling interval 60–120 s per token (up to 5 min above 70% budget). An
+  alert lands after CoinGecko indexes the event plus up to one poll cycle,
+  so A1 arrives after a pull, not before it.
 - 25-token cap across all users in v1.
 - CoinGecko indexing delay for brand-new pools (the backtest is the
   fallback demo).
