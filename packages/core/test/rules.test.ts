@@ -37,7 +37,9 @@ describe("A1 — Liquidity pulled", () => {
   it("fires red when removals total >= 30% of reserve within 60 min", () => {
     const alert = ruleA1(
       baseState({
-        reserveHistory: [{ poolAddress: "p", reserveUsd: 10_000, at: NOW }],
+        // Reserve is what's LEFT after the pull: 7,000 left + 3,000 removed
+        // = 10,000 before, so the share is exactly 30%.
+        reserveHistory: [{ poolAddress: "p", reserveUsd: 7_000, at: NOW }],
         liquidityEvents: [
           { type: "remove", valueUsd: 3_000, timestamp: (NOW - 3 * MIN) / 1000, tx: "txaaa111" },
         ],
@@ -52,7 +54,7 @@ describe("A1 — Liquidity pulled", () => {
   it("fires at exactly 30% (boundary, inclusive)", () => {
     const alert = ruleA1(
       baseState({
-        reserveHistory: [{ poolAddress: "p", reserveUsd: 10_000, at: NOW }],
+        reserveHistory: [{ poolAddress: "p", reserveUsd: 7_000, at: NOW }],
         liquidityEvents: [
           { type: "remove", valueUsd: 1_500, timestamp: (NOW - 50 * MIN) / 1000, tx: "t1" },
           { type: "remove", valueUsd: 1_500, timestamp: (NOW - 5 * MIN) / 1000, tx: "t2" },
@@ -66,13 +68,29 @@ describe("A1 — Liquidity pulled", () => {
   it("does not fire at 29% removed", () => {
     const alert = ruleA1(
       baseState({
-        reserveHistory: [{ poolAddress: "p", reserveUsd: 10_000, at: NOW }],
+        reserveHistory: [{ poolAddress: "p", reserveUsd: 7_100, at: NOW }],
         liquidityEvents: [
           { type: "remove", valueUsd: 2_900, timestamp: (NOW - 3 * MIN) / 1000, tx: "t1" },
         ],
       }),
     );
     expect(alert).toBeNull();
+  });
+
+  it("a 100% pull of a drained pool reports 100%, not a nonsense share", () => {
+    // Live EATEST case 2026-12-12: removed $34.45, reserve left $0.00000356.
+    // Dividing by the current reserve gave "968660973%".
+    const alert = ruleA1(
+      baseState({
+        reserveHistory: [{ poolAddress: "p", reserveUsd: 0.00000356, at: NOW }],
+        liquidityEvents: [
+          { type: "remove", valueUsd: 34.45, timestamp: (NOW - 3 * MIN) / 1000, tx: "t1" },
+        ],
+      }),
+    );
+    expect(alert).not.toBeNull();
+    expect(alert!.facts[0]).toContain("100% of the pool was removed");
+    expect(alert!.facts[1]).toContain("$34");
   });
 
   it("ignores removals older than 60 min", () => {
@@ -343,7 +361,7 @@ describe("runRules", () => {
   it("returns all firing rules in A1..A4 order", () => {
     const alerts = runRules(
       baseState({
-        reserveHistory: [{ poolAddress: "p", reserveUsd: 10_000, at: NOW }],
+        reserveHistory: [{ poolAddress: "p", reserveUsd: 6_000, at: NOW }],
         liquidityEvents: [
           { type: "remove", valueUsd: 4_000, timestamp: (NOW - 3 * MIN) / 1000, tx: "t1" },
         ],
