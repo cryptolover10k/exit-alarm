@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, usd, type AlertItem } from "../lib/api";
+import { api, usd, type AlertItem, type SignedAuth } from "../lib/api";
+import type { AuthAction } from "../lib/auth";
 import { StatusChip } from "../components/StatusChip";
 
 function levelLabel(code: string): { kind: "red" | "amber"; text: string } {
@@ -124,11 +125,18 @@ export function Alarms({
 export function AlarmDetail({
   alertId,
   wallet,
+  readOnly,
+  authFor,
   onBack,
   onSell,
 }: {
   alertId: string;
   wallet: string;
+  readOnly: boolean;
+  authFor: (
+    action: AuthAction,
+    fields?: { mint?: string; hours?: number },
+  ) => Promise<SignedAuth | null>;
   onBack: () => void;
   onSell: (mint: string) => void;
 }) {
@@ -136,6 +144,27 @@ export function AlarmDetail({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
+  const [muteError, setMuteError] = useState<string | null>(null);
+
+  const mute = async () => {
+    if (!alert) return;
+    if (readOnly) {
+      setMuteError(`Read-only watching: mute from Telegram with /mute ${alert.symbol || "SYMBOL"}.`);
+      return;
+    }
+    try {
+      const auth = await authFor("mute", { mint: alert.mint, hours: 24 });
+      if (!auth) {
+        setMuteError(`This wallet can't sign messages. Mute from Telegram with /mute ${alert.symbol || "SYMBOL"}.`);
+        return;
+      }
+      await api.mute(wallet, alert.mint, 24, auth);
+      setMuted(true);
+      setMuteError(null);
+    } catch {
+      setMuteError("Mute didn't go through — alarms are unchanged. Try again, or mute from Telegram.");
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -250,13 +279,12 @@ export function AlarmDetail({
             <button
               type="button"
               disabled={muted}
-              onClick={() => {
-                api.mute(wallet, alert.mint, 24).then(() => setMuted(true)).catch(() => undefined);
-              }}
+              onClick={() => void mute()}
               className="h-[48px] w-full rounded-[14px] border border-border bg-surf font-display text-[15px] font-semibold"
             >
               {muted ? `Muted ${alert.symbol} for 24 hours` : `Mute ${alert.symbol} for 24 hours`}
             </button>
+            {muteError && <p className="text-sm text-red-text">{muteError}</p>}
           </div>
 
           <p className="mt-6 text-center text-xs text-muted">
