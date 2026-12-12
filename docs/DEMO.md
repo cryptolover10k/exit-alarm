@@ -1,8 +1,11 @@
-# Demo — NOT DONE
+# Demo — REHEARSED 2026-12-12 (live, mainnet, team's own wallets)
 
-Status: **not recorded yet**. This file will list every demo transaction,
-like the Safe Send demo doc. Do not create any token or pool, do not spend
-SOL, until Francis gives the explicit go-ahead (spec §14).
+Status: **rehearsed and recorded below**. The EATEST test token was created,
+pooled, pulled and wound up on 2026-12-11/12 with Francis's go-ahead
+(approved 2026-12-11 ~20:41 WAT; demo-wallet delegation approved ~23:32 WAT;
+0.5 SOL funded 2026-12-12 ~00:10 WAT). Every transaction is listed below
+with its Solscan link. The rehearsal found and fixed two real bugs in the
+live watcher (see "What the rehearsal caught").
 
 ## Demo plan (spec §2, §9)
 
@@ -38,11 +41,60 @@ SOL, until Francis gives the explicit go-ahead (spec §14).
 5. After recording, remove all remaining liquidity. Document every tx
    below. Never market the token or send it to anyone else.
 
-## Transactions
+## Transactions — EATEST rehearsal (2026-12-12, all times WAT = UTC+1)
+
+Token: **Exit Alarm Test (EATEST)**, mint
+`GHhMWFkQSJ1nMLRqASwMMCRSCngpM3GL7WDtqDj5E5AC`, 1,000,000,000 supply,
+6 decimals, no freeze authority. Metadata: "Exit Alarm by GovMind — Know
+before it's gone. Test token for the hackathon demo. Liquidity will be
+removed after the demo.", image
+`https://exitalarm.govmind.xyz/icons/icon-512.png`,
+`https://raw.githubusercontent.com/cryptolover10k/exit-alarm/main/metadata/eatest.json`.
+
+Wallets: demo (Muse-operated) `4Mg4taWjvcQAmbWw7YVZPiyYehVMPXjFpsycNeRQGDBB`
+— the creator, remover and funder of the rehearsal; holder (Francis's main
+wallet) `3vu98ym4AjsDwJRjTe6Bz4Shwecv3ViBp8ayAhCJQge1`. The demo wallet is
+NOT Francis's wallet; its key lives only on Muse's machine.
 
 | # | What | Tx / link | Notes |
 |---|------|-----------|-------|
-| — | — | — | _No demo transactions yet._ |
+| 1 | Fund demo wallet: 0.5 SOL from Francis | (funded 2026-12-12 ~00:10 WAT, verified on-chain, slot 480381750) | Only SOL ever put in the demo wallet. |
+| 2 | Create mint account | `2Fn6iarEWsKoumoYoBzkWtcCqiwyfjyaDvxX3Hr9uhd4M1Nh2MQUPGNdqqQy7ycoYMCLVDo2dZNbLnrAvemZCjAc` ([Solscan](https://solscan.io/tx/2Fn6iarEWsKoumoYoBzkWtcCqiwyfjyaDvxX3Hr9uhd4M1Nh2MQUPGNdqqQy7ycoYMCLVDo2dZNbLnrAvemZCjAc)) | Mint `GHhMWFkQSJ1nMLRqASwMMCRSCngpM3GL7WDtqDj5E5AC`, 6 decimals, no freeze authority. |
+| 3 | Create metadata (Metaplex, PDA `HoP3zw4FfazartiGVwU5tT7N2kiTU1RqAWNY6QcHpoVQ`) | `5Tk68AtA3iZ3KQHebrZpKQxxfyCR9aTvXrxpGzzANYyihLBxJNGbz4rSpDbKwqTANu4pdeTYWL4qz4bzigky4Xb4` ([Solscan](https://solscan.io/tx/5Tk68AtA3iZ3KQHebrZpKQxxfyCR9aTvXrxpGzzANYyihLBxJNGbz4rSpDbKwqTANu4pdeTYWL4qz4bzigky4Xb4)) | Name "Exit Alarm Test", symbol EATEST, project metadata URI (see above). |
+| 4 | Mint 1,000,000,000 EATEST to demo wallet | `4QFjbSJk8rmD8w55zU9n1JchKccp77fGQ3CTzAn8yMCWh31aAkuWTGMnx1WFv2oEPLmcGVZ98r4NQKcHS3RPAxxF` ([Solscan](https://solscan.io/tx/4QFjbSJk8rmD8w55zU9n1JchKccp77fGQ3CTzAn8yMCWh31aAkuWTGMnx1WFv2oEPLmcGVZ98r4NQKcHS3RPAxxF)) | Full supply to the demo wallet's ATA `Hb9ZiBPfurSMofFpzA6JigM8CesKdiBK5XyW2hj76zMb`. |
+| 5 | Create PumpSwap pool: 500M EATEST + 0.3 SOL | `5yvvBj1jM1uGRuSWYn3kvjNAUydTow69R9FsCdWHoBoaweDLtNFPAaWhsbwfjG94ZhufttaQ5TLjK8QXHD3cBZoP` ([Solscan](https://solscan.io/tx/5yvvBj1jM1uGRuSWYn3kvjNAUydTow69R9FsCdWHoBoaweDLtNFPAaWhsbwfjG94ZhufttaQ5TLjK8QXHD3cBZoP)) | Pool `2bwrw2MbJ2GwT6wHrQVNKDHYUGoCLYeFXN1eWKCy8VVc`; reserves verified 499,510,303.92 EATEST + 0.300295 wSOL; 387.29833452 LP tokens to the demo wallet. Official `@pump-fun/pump-swap-sdk`, no creator-fee options. |
+| 6 | Transfer 80,000,000 EATEST to Francis's main wallet | `31jL16xnYwCh2H9sP1ruiMPeAfWQdTp83ZdbLL1BfMZQnKcAtRbhSnHXEA8TRz8HCHH6drPCiLBynvq96rP6LMwv` ([Solscan](https://solscan.io/tx/31jL16xnYwCh2H9sP1ruiMPeAfWQdTp83ZdbLL1BfMZQnKcAtRbhSnHXEA8TRz8HCHH6drPCiLBynvq96rP6LMwv)) | Holder got the tokens by **transfer, not a buy** (spec §9 said buy through the pool; transfer is the honest equivalent since Muse held the demo wallet). Holdings then showed EATEST $2.76, Jupiter exit quote $2.36. |
+| 7 | CoinGecko indexes the pool | (verified ~00:38 WAT) | `tokenPools` returns "EATEST / SOL", created 2026-12-11T23:22:45Z; EATEST shown with the project description and icon. |
+| 8 | **Pull 100% of the liquidity** (demo wallet withdraws all 387.29833452 LP) | `2SjXakMvaz8G4bh7Kwsg2ciSJyuWovLBG2aTyjYM7Rywn7QYQQQ8yz2n53W8CKYXqWj6vMaLEHiDHihVrgRouk4N` ([Solscan](https://solscan.io/tx/2SjXakMvaz8G4bh7Kwsg2ciSJyuWovLBG2aTyjYM7Rywn7QYQQQ8yz2n53W8CKYXqWj6vMaLEHiDHihVrgRouk4N)) | Confirmed 2026-12-11T23:49:37Z (00:49:37 WAT). Removed 499,510,303.79 EATEST + 0.30029485 SOL, $34.45. Pool left with 0.129 EATEST dust. Remover = the demo wallet (team's own). |
+| 9 | Telegram alert (first, wrong %) | (alert row created 2026-12-12T00:05:23Z / 01:05:23 WAT) | A1 red "Liquidity pulled", $34 removed, correct tx link — but the fact line read "968660973% of the pool was removed" (share-denominator bug, see below). 15 min 46 s after the pull; the first ~14 min were lost to the parser bug. |
+| 10 | Telegram alert (corrected, re-fired) | (alert row created 2026-12-12T00:12:00Z / 01:12:00 WAT) | A1 red "Liquidity pulled": **"100% of the pool was removed in 1 minute. Removed about $34 from the pool."** The bad row was deleted and the fixed watcher re-fired it inside the 60-min window. |
+| 11 | Return 0.48 SOL to Francis's main wallet | `jQwjoRqQALUjnKP9adFzajVT3HKSvwBzViN7vr7oW8dhQ1YDdXbDjAXhaLc7Qs5cJchTMkvKLBntDNLDrUGxqWC` ([Solscan](https://solscan.io/tx/jQwjoRqQALUjnKP9adFzajVT3HKSvwBzViN7vr7oW8dhQ1YDdXbDjAXhaLc7Qs5cJchTMkvKLBntDNLDrUGxqWC)) | Finalized 00:12:26Z. Demo wallet left with 0.0024 SOL dust; main wallet 0.4912 SOL after. **Rehearsal cost: 0.5 SOL in, 0.48 back ≈ 0.02 SOL in rent + fees.** |
+
+**What the rehearsal caught (both fixed live the same night):**
+1. **Event/trade parser bug** (`packages/cg/src/client.ts`): CoinGecko
+   onchain events carry `volume_in_usd` (not `value_usd`) and
+   `block_timestamp` as an ISO string (not unix seconds). The old parser
+   read `value_usd` → $0 and `Number(ISO)` → NaN, so every event fell
+   outside every time window and rules A1–A3 could never fire. The EATEST
+   pull was indexed by CoinGecko but produced no alert for 10 minutes.
+   Fix: `volume_in_usd` + a `toUnixSeconds` helper (ISO or unix). Same fix
+   applied to trades (`volume_in_usd`, `tx_from_address`,
+   `price_to_in_usd` on buys / `price_from_in_usd` on sells). Regression
+   tests use the real EATEST event and REXHAT trade shapes.
+2. **A1 share-denominator bug** (`packages/core/src/rules.ts`): the share
+   was `removed / currentReserve`. After a 100% pull the current reserve
+   is ~$0.00000356, so the alert said "968660973%". Fix: share of the
+   reserve as it stood before the removals, `removed / (current + removed)`,
+   capped at 100%. The bad alert row was deleted and the corrected alert
+   re-fired (row 10 above).
+
+**Honest limits for the video:** the pull was the team's own test token
+(remover = demo wallet, checkable on-chain); the holder got EATEST by
+transfer, not a buy; the first alert took 15 min 46 s, not ~2 min, because
+a parser bug had to be found and fixed mid-rehearsal — the corrected alert
+re-fired at 01:12 WAT. The two backtests below are the real-rug proof; the
+live clip proves the loop fires end to end. Never market EATEST or send it
+to anyone else; the pool is drained and the leftover SOL is returned.
 
 ## Backtest examples
 
