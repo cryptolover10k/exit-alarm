@@ -160,5 +160,6 @@ export function shortAddress(address: string): string {
 
 export function usd(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return "—";
+  if (n > 0 && n < 0.005) return "<$0.01";
   return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
