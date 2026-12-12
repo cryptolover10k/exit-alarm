@@ -148,6 +148,9 @@ export function Holdings({
                     : null;
                 const hasAlarm = openAlerts.get(h.mint);
                 const showName = h.name && h.name.toLowerCase() !== h.symbol.toLowerCase();
+                // CoinGecko has no symbol for some long-tail tokens —
+                // show a short mint instead of a blank row.
+                const label = h.symbol || `${h.mint.slice(0, 4)}…${h.mint.slice(-4)}`;
                 return (
                   <li key={h.mint}>
                     <button
@@ -161,21 +164,25 @@ export function Holdings({
                           width — the values spilled over the balance. */}
                       <span className="flex items-center gap-3">
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-surf2 font-display text-sm font-semibold">
-                          {h.symbol.slice(0, 3)}
+                          {label.slice(0, 3)}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-display text-[15px] font-semibold">
-                            {h.symbol}
+                            {label}
                             {showName && <span className="font-normal text-text2"> {h.name}</span>}
                           </span>
                         </span>
                         <span className="shrink-0 whitespace-nowrap text-right">
                           <span
                             className={`block font-mono text-sm ${
-                              holdingGap !== null && holdingGap > 0.3 ? "text-red-text line-through" : "text-text2"
+                              holdingGap !== null && holdingGap > 0.3
+                                ? "text-red-text line-through"
+                                : h.shownUsd > 0
+                                  ? "text-text2"
+                                  : "text-muted"
                             }`}
                           >
-                            {usd(h.shownUsd)}
+                            {h.shownUsd > 0 ? usd(h.shownUsd) : "No price"}
                           </span>
                           <span className={`block font-mono text-sm font-semibold ${h.exitUsd === null ? "text-muted" : "text-text"}`}>
                             {h.exitUsd === null ? "No buyer" : usd(h.exitUsd)}
@@ -185,7 +192,7 @@ export function Holdings({
                       {/* Line 2: full holding amount + status chip. */}
                       <span className="mt-2 flex items-center justify-between gap-2 pl-14">
                         <span className="block min-w-0 flex-1 truncate font-mono text-xs text-text2">
-                          {h.balance.toLocaleString("en-US", { maximumFractionDigits: 4 })} {h.symbol}
+                          {h.balance.toLocaleString("en-US", { maximumFractionDigits: 4 })} {label}
                         </span>
                         <span className="shrink-0">
                           {hasAlarm ? (
