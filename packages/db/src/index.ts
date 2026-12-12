@@ -345,6 +345,12 @@ export async function muteToken(
   mint: string,
   mutedUntil: Date,
 ): Promise<void> {
+  // A signed mute can arrive before any other row exists for the wallet
+  // (signature proves ownership; the FK needs the parent row).
+  await pool.query(
+    "INSERT INTO wallets(address) VALUES ($1) ON CONFLICT (address) DO NOTHING",
+    [walletAddress],
+  );
   await pool.query(
     `INSERT INTO muted(wallet_address, mint, muted_until) VALUES ($1, $2, $3)
      ON CONFLICT (wallet_address, mint) DO UPDATE SET muted_until = EXCLUDED.muted_until`,
