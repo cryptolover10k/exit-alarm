@@ -192,6 +192,101 @@ describe("CoinGeckoClient.tokenInfo", () => {
   });
 });
 
+describe("CoinGeckoClient.poolLiquidityEvents + poolTrades", () => {
+  // Real response shapes, recorded live 2026-12-12. The old parser read
+  // value_usd (absent) and Number(ISO timestamp) (= NaN), so every event
+  // parsed to valueUsd 0 / timestamp NaN and rules A1–A3 could never fire:
+  // the EATEST 100% pull ($34.45, tx 2SjXakMvaz8...) was indexed by
+  // CoinGecko but produced no alert in 10 minutes.
+  it("parses the real remove-liquidity event shape", async () => {
+    const client = new CoinGeckoClient({
+      apiKey: "test-key",
+      fetchImpl: mockFetch({
+        data: [
+          {
+            id: "solana_480392669_2SjXakMvaz8G4bh7Kwsg2ciSJyuWovLBG2aTyjYM7Rywn7QYQQQ8yz2n53W8CKYXqWj6vMaLEHiDHihVrgRouk4N_20_1797032976",
+            type: "liquidity_event",
+            attributes: {
+              block_number: 480392669,
+              tx_hash: "2SjXakMvaz8G4bh7Kwsg2ciSJyuWovLBG2aTyjYM7Rywn7QYQQQ8yz2n53W8CKYXqWj6vMaLEHiDHihVrgRouk4N",
+              tx_from_address: "4Mg4taWjvcQAmbWw7YVZPiyYehVMPXjFpsycNeRQGDBB",
+              block_timestamp: "2026-12-11T23:49:36Z",
+              kind: "remove",
+              base_token_address: "GHhMWFkQSJ1nMLRqASwMMCRSCngpM3GL7WDtqDj5E5AC",
+              base_token_amount: "499510303.790275",
+              quote_token_address: "So11111111111111111111111111111111111111112",
+              quote_token_amount: "0.30029485",
+              volume_in_usd: "34.448561569406753570614365104313821676741141558566374982096868239605342543625",
+            },
+          },
+        ],
+        meta: { next_cursor: null },
+      }),
+    });
+    const rows = await client.poolLiquidityEvents(
+      "2bwrw2MbJ2GwT6wHrQVNKDHYUGoCLYeFXN1eWKCy8VVc",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].type).toBe("remove");
+    expect(rows[0].valueUsd).toBeCloseTo(34.45, 2);
+    expect(rows[0].timestamp).toBe(1797032976);
+    expect(rows[0].tx).toBe(
+      "2SjXakMvaz8G4bh7Kwsg2ciSJyuWovLBG2aTyjYM7Rywn7QYQQQ8yz2n53W8CKYXqWj6vMaLEHiDHihVrgRouk4N",
+    );
+    expect(rows[0].actor).toBe("4Mg4taWjvcQAmbWw7YVZPiyYehVMPXjFpsycNeRQGDBB");
+  });
+
+  it("parses the real trade shape (buy + sell prices)", async () => {
+    const client = new CoinGeckoClient({
+      apiKey: "test-key",
+      fetchImpl: mockFetch({
+        data: [
+          {
+            id: "solana_480294898_3xDwjWk88M4kVzAnT13K77N56WHQ6kHTxjiaDny2VL9Yqokk8eZbdnGaJmug4a15mpyjm3gSodH6e1gzhsWLVp6T_93_1797011987",
+            type: "trade",
+            attributes: {
+              block_number: 480294898,
+              block_timestamp: "2026-12-11T17:59:43Z",
+              tx_hash: "3xDwjWk88M4kVzAnT13K77N56WHQ6kHTxjiaDny2VL9Yqokk8eZbdnGaJmug4a15mpyjm3gSodH6e1gzhsWLVp6T",
+              tx_from_address: "6QibjiQcBC6NekEjvqhMdSrPSGsRXB9cXwsXjFtaERof",
+              kind: "buy",
+              from_token_address: "So11111111111111111111111111111111111111112",
+              to_token_address: "AcV2T3mwLUqMiiqcsafVm35zwPQkmLrfRtaW3716Fzvi",
+              price_from_in_usd: "56.938757941762569631723679308",
+              price_to_in_usd: "0.0000363706957081087532020422424080378479197426916",
+              volume_in_usd: "1.694326620073028784531201525168156",
+            },
+          },
+          {
+            id: "sell1",
+            type: "trade",
+            attributes: {
+              block_timestamp: "2026-12-11T18:00:00Z",
+              tx_hash: "selltx",
+              tx_from_address: "6QibjiQcBC6NekEjvqhMdSrPSGsRXB9cXwsXjFtaERof",
+              kind: "sell",
+              price_from_in_usd: "0.0000300000000000000000000000000000000000000000",
+              price_to_in_usd: "56.900000000000000000000000000",
+              volume_in_usd: "2.5",
+            },
+          },
+        ],
+      }),
+    });
+    const rows = await client.poolTrades(
+      "CyDX4CtUgz4MSdVhnfZuKFzbZRZfRnBoSEw24qS1qWVz",
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0].side).toBe("buy");
+    expect(rows[0].valueUsd).toBeCloseTo(1.6943, 4);
+    expect(rows[0].timestamp).toBe(1797011983);
+    expect(rows[0].trader).toBe("6QibjiQcBC6NekEjvqhMdSrPSGsRXB9cXwsXjFtaERof");
+    expect(rows[0].priceUsd).toBeCloseTo(0.00003637, 8);
+    expect(rows[1].side).toBe("sell");
+    expect(rows[1].priceUsd).toBeCloseTo(0.00003, 8);
+  });
+});
+
 describe("CoinGeckoClient.tokenPrices", () => {
   it("parses the real token_prices map shape", async () => {
     const client = new CoinGeckoClient({
@@ -226,5 +321,43 @@ describe("CoinGeckoClient.tokenPrices", () => {
       byMint.get("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
     ).toBeCloseTo(0.9977, 4);
     expect(rows.every((r) => r.change24h === undefined)).toBe(true);
+  });
+});
+
+describe("CoinGeckoClient.poolOhlcvMinute", () => {
+  it("parses the real ohlcv_list shape, oldest first", async () => {
+    // Real candles recorded live 2026-12-12 from the CLAVTOSHI pool
+    // around the 2026-12-11 09:29 UTC liquidity pull (newest first).
+    const client = new CoinGeckoClient({
+      apiKey: "test",
+      fetchImpl: mockFetch({
+        data: {
+          id: "380cfd3c-f569-4d57-aad8-c6eb5756db67",
+          type: "ohlcv_request_response",
+          attributes: {
+            ohlcv_list: [
+              [1796981400, 0.00000374, 0.00000374, 0.00000125, 0.00000128, 887.68],
+              [1796981340, 0.00000369, 0.00000374, 0.00000369, 0.00000374, 0],
+              [1796981280, 0.00034983, 0.00035163, 0.00000369, 0.00000369, 31230.9],
+              [1796981220, 0.00034757, 0.00035044, 0.00034324, 0.00034983, 740.73],
+            ],
+          },
+        },
+      }),
+    });
+    const rows = await client.poolOhlcvMinute("2ag3PFrNdBY7VNKKXxpyDx9oohW5W9Wc2DKvzFnrhQgs");
+    expect(rows).toHaveLength(4);
+    expect(rows[0].timestamp).toBe(1796981220);
+    expect(rows[0].close).toBeCloseTo(0.00034983, 10);
+    expect(rows[3].timestamp).toBe(1796981400);
+    expect(rows[3].close).toBeCloseTo(0.00000128, 10);
+  });
+
+  it("returns [] when ohlcv_list is missing", async () => {
+    const client = new CoinGeckoClient({
+      apiKey: "test",
+      fetchImpl: mockFetch({ data: { attributes: {} } }),
+    });
+    expect(await client.poolOhlcvMinute("pool")).toEqual([]);
   });
 });
