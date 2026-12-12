@@ -123,7 +123,7 @@ export function Replay() {
                   </span>
                 </p>
                 <p className="mt-1 font-mono text-xs text-text2">
-                  Pool liquidity now: ${result.reserveUsd?.toLocaleString("en-US") ?? "—"} &middot;{" "}
+                  Pool liquidity now: ${result.reserveUsd != null ? Math.round(result.reserveUsd).toLocaleString("en-US") : "—"} &middot;{" "}
                   {result.eventsConsidered} liquidity events replayed
                 </p>
                 {result.alert && result.priceBefore != null && result.priceAfter != null ? (
@@ -137,8 +137,8 @@ export function Replay() {
                     {result.liquidityLeftUsd != null && (
                       <>
                         {" "}
-                        ${Math.round(result.liquidityLeftUsd).toLocaleString("en-US")} was still
-                        in the pool to sell into.
+                        About ${Math.round(result.liquidityLeftUsd).toLocaleString("en-US")} was
+                        still in the pool right after the pull.
                       </>
                     )}
                   </p>
@@ -148,8 +148,8 @@ export function Replay() {
                     {result.liquidityLeftUsd != null && (
                       <>
                         {" "}
-                        ${Math.round(result.liquidityLeftUsd).toLocaleString("en-US")} was still
-                        in the pool after the pull.
+                        About ${Math.round(result.liquidityLeftUsd).toLocaleString("en-US")} was
+                        still in the pool right after the pull.
                       </>
                     )}
                   </p>
