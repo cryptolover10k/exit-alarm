@@ -98,10 +98,10 @@ export function parseStartCode(text: string | undefined): string | null {
   return m ? m[1] : null;
 }
 
-/** Parse bot commands: returns { command, arg } for "/status", "/pause 24h", "/stop". */
+/** Parse bot commands: returns { command, arg } for "/status", "/pause 24h", "/mute EATEST", "/stop". */
 export function parseCommand(text: string | undefined): { command: string; arg?: string } | null {
   if (!text) return null;
-  const m = text.trim().match(/^\/(start|status|pause|stop)(?:\s+(\S+))?/);
+  const m = text.trim().match(/^\/(start|status|pause|mute|stop)(?:\s+(\S+))?/);
   if (!m) return null;
   return { command: m[1], arg: m[2] };
 }
