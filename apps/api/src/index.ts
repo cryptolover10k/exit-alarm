@@ -4,14 +4,20 @@
  * Endpoints:
  *   GET  /api/health              status + budget meter + watched token count
  *   GET  /api/holdings?wallet=   balances + shown vs exit value (Jupiter V2 quotes)
- *   POST /api/link                one-time Telegram link code (10 min expiry)
- *   POST /api/telegram/webhook    Telegram webhook handler (worker polls by default)
+ *   GET  /api/auth/nonce          one-time nonce + message for a wallet-signed action
+ *   POST /api/link                one-time Telegram link code (10 min expiry;
+ *                                 signed, or unsigned only if never linked)
  *   GET  /api/alerts?wallet=     recent alerts for a wallet
- *   POST /api/mute                mute a token for a wallet
+ *   POST /api/mute                mute a token for a wallet (wallet-signed)
+ *   POST /api/pause               pause alarms (wallet-signed)
+ *   POST /api/unlink              unlink Telegram and delete wallet data (wallet-signed)
  *   GET  /api/backtest/:mint      replay past liquidity events through rules A1-A4
  *   POST /api/sell/quote          fresh Jupiter V2 order (quote or with taker)
  *   POST /api/sell/execute        execute a signed swap via Jupiter V2
- *   POST /api/unlink              unlink Telegram and delete wallet data
+ *
+ * Telegram updates arrive via worker polling (getUpdates); there is no
+ * webhook route. Read-only ("watch an address") users manage alarms from
+ * the linked Telegram chat (/pause, /mute, /stop) instead of signing.
  *
  * Privacy (spec §14.4): never log wallet balances together with chat ids,
  * never log tokens/keys. This file logs only counts and error kinds.
@@ -27,8 +33,6 @@ import {
   createPool,
   ensureSchema,
   createLinkCode,
-  consumeLinkCode,
-  linkTelegram,
   getTelegramLink,
   unlinkTelegram,
   setTelegramPaused,
@@ -40,10 +44,19 @@ import {
   muteToken,
   isMuted,
   deleteWalletData,
+  createAuthNonce,
+  consumeAuthNonce,
 } from "@exit-alarm/db";
-import { TelegramClient } from "@exit-alarm/telegram";
-import { runRules, formatLinkConfirmation, shortAddress } from "@exit-alarm/core";
+import { runRules } from "@exit-alarm/core";
 import type { TokenState } from "@exit-alarm/core";
+import {
+  authDetail,
+  buildAuthMessage,
+  isAuthAction,
+  isWalletAddress,
+  verifySignedAction,
+  type AuthAction,
+} from "./auth.js";
 import {
   JupiterClient,
   quoteOutUsd,
@@ -67,19 +80,30 @@ const jupiter = new JupiterClient(
   process.env.JUPITER_API_BASE ?? "https://api.jup.ag/swap/v2",
   process.env.JUPITER_API_KEY,
 );
-const telegram = process.env.TELEGRAM_BOT_TOKEN
-  ? new TelegramClient(process.env.TELEGRAM_BOT_TOKEN)
-  : null;
+const telegramConfigured = Boolean(process.env.TELEGRAM_BOT_TOKEN);
 
 const app = new Hono();
 
 const walletQuery = z.object({ wallet: z.string().min(32).max(64) });
-const linkBody = z.object({ wallet: z.string().min(32).max(64) });
+// Wallet-signed action proof (see ./auth.ts). Optional in the schema so
+// routes can answer a plain-language 401 instead of a validation 400.
+const signedFields = {
+  nonce: z.string().min(1).max(128).optional(),
+  signature: z.string().min(1).max(256).optional(),
+};
+const linkBody = z.object({ wallet: z.string().min(32).max(64), ...signedFields });
 const muteBody = z.object({
   wallet: z.string().min(32).max(64),
   mint: z.string().min(32).max(64),
   hours: z.number().min(1).max(24 * 7).default(24),
+  ...signedFields,
 });
+const pauseBody = z.object({
+  wallet: z.string().min(32).max(64),
+  hours: z.number().min(0).max(24 * 7),
+  ...signedFields,
+});
+const unlinkBody = z.object({ wallet: z.string().min(32).max(64), ...signedFields });
 const quoteBody = z.object({
   mint: z.string().min(32).max(64),
   amount: z.string().regex(/^\d+$/),
@@ -109,7 +133,7 @@ app.get("/api/health", async (c) => {
     budget: budget.snapshot(),
     watchedTokens: watched.length,
     maxWatchedTokens: 25,
-    telegramConfigured: telegram !== null,
+    telegramConfigured,
     appBaseUrl: APP_BASE_URL,
   });
 });
@@ -170,12 +194,58 @@ app.get("/api/holdings", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// Wallet-signed actions (link / mute / pause / unlink)
+// ---------------------------------------------------------------------------
+const NONCE_TTL_MS = 5 * 60_000;
+const nonceStore = {
+  consume: (nonce: string, wallet: string, action: AuthAction) =>
+    consumeAuthNonce(pool, nonce, wallet, action),
+};
+
+async function requireSigned(
+  action: AuthAction,
+  wallet: string,
+  detail: string,
+  nonce?: string,
+  signature?: string,
+): Promise<boolean> {
+  if (!nonce || !signature) return false;
+  return verifySignedAction(nonceStore, { wallet, action, detail, nonce, signature });
+}
+
+const SIGNATURE_REQUIRED =
+  "A wallet signature is required for this action. Connect the wallet and sign, or use the linked Telegram chat.";
+
+app.get("/api/auth/nonce", async (c) => {
+  const wallet = c.req.query("wallet") ?? "";
+  const action = c.req.query("action") ?? "";
+  const detail = (c.req.query("detail") ?? "-").slice(0, 200);
+  if (!isWalletAddress(wallet) || !isAuthAction(action)) {
+    return c.json({ error: "wallet and a valid action are required" }, 400);
+  }
+  const nonce = randomBytes(16).toString("hex");
+  const expiresAt = new Date(Date.now() + NONCE_TTL_MS);
+  const message = buildAuthMessage(action, wallet, detail, nonce, expiresAt.toISOString());
+  await createAuthNonce(pool, wallet, action, detail, nonce, message, expiresAt);
+  return c.json({ nonce, message, expiresAt: expiresAt.toISOString() });
+});
+
+// ---------------------------------------------------------------------------
 // Telegram linking
 // ---------------------------------------------------------------------------
 app.post("/api/link", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = parse(linkBody, body);
   if (!parsed) return c.json({ error: "wallet is required" }, 400);
+  // First-time linking may be unsigned (watch-address onboarding).
+  // Re-linking an already-linked wallet would silence the current chat,
+  // so it requires the wallet owner's signature. A supplied signature
+  // is always verified.
+  const existing = await getTelegramLink(pool, parsed.wallet).catch(() => null);
+  if (existing || parsed.nonce || parsed.signature) {
+    const ok = await requireSigned("link", parsed.wallet, authDetail("link", {}), parsed.nonce, parsed.signature);
+    if (!ok) return c.json({ error: SIGNATURE_REQUIRED }, 401);
+  }
   const code = newLinkCode();
   await createLinkCode(pool, parsed.wallet, code, new Date(Date.now() + LINK_CODE_TTL_MS));
   const botUsername = process.env.TELEGRAM_BOT_USERNAME ?? "";
@@ -184,27 +254,6 @@ app.post("/api/link", async (c) => {
     expiresInSeconds: LINK_CODE_TTL_MS / 1000,
     telegramUrl: botUsername ? `https://t.me/${botUsername}?start=${code}` : null,
   });
-});
-
-// ---------------------------------------------------------------------------
-// Telegram webhook (worker polls by default; this is the later webhook path)
-// ---------------------------------------------------------------------------
-app.post("/api/telegram/webhook", async (c) => {
-  const update = await c.req.json().catch(() => null);
-  if (!update || typeof update !== "object") return c.json({ ok: true });
-  const text = (update as { message?: { text?: string; chat?: { id?: number } } }).message?.text;
-  const chatId = (update as { message?: { chat?: { id?: number } } }).message?.chat?.id;
-  if (typeof text === "string" && typeof chatId === "number") {
-    const start = text.trim().match(/^\/start\s+(\S+)/);
-    if (start) {
-      const row = await consumeLinkCode(pool, start[1]);
-      if (row && telegram) {
-        await linkTelegram(pool, row.wallet_address, chatId);
-        await telegram.sendMessage(chatId, formatLinkConfirmation(shortAddress(row.wallet_address)));
-      }
-    }
-  }
-  return c.json({ ok: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -236,14 +285,22 @@ app.post("/api/mute", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = parse(muteBody, body);
   if (!parsed) return c.json({ error: "wallet, mint and hours are required" }, 400);
+  const detail = authDetail("mute", { mint: parsed.mint, hours: parsed.hours });
+  if (!(await requireSigned("mute", parsed.wallet, detail, parsed.nonce, parsed.signature))) {
+    return c.json({ error: SIGNATURE_REQUIRED }, 401);
+  }
   await muteToken(pool, parsed.wallet, parsed.mint, new Date(Date.now() + parsed.hours * 3_600_000));
   return c.json({ ok: true, mutedUntilHours: parsed.hours });
 });
 
 app.post("/api/pause", async (c) => {
   const body = await c.req.json().catch(() => null);
-  const parsed = parse(z.object({ wallet: z.string(), hours: z.number().min(0).max(24 * 7) }), body);
+  const parsed = parse(pauseBody, body);
   if (!parsed) return c.json({ error: "wallet and hours are required" }, 400);
+  const detail = authDetail("pause", { hours: parsed.hours });
+  if (!(await requireSigned("pause", parsed.wallet, detail, parsed.nonce, parsed.signature))) {
+    return c.json({ error: SIGNATURE_REQUIRED }, 401);
+  }
   const until = parsed.hours === 0 ? null : new Date(Date.now() + parsed.hours * 3_600_000);
   await setTelegramPaused(pool, parsed.wallet, until);
   return c.json({ ok: true });
@@ -251,8 +308,12 @@ app.post("/api/pause", async (c) => {
 
 app.post("/api/unlink", async (c) => {
   const body = await c.req.json().catch(() => null);
-  const parsed = parse(z.object({ wallet: z.string() }), body);
+  const parsed = parse(unlinkBody, body);
   if (!parsed) return c.json({ error: "wallet is required" }, 400);
+  const detail = authDetail("unlink", {});
+  if (!(await requireSigned("unlink", parsed.wallet, detail, parsed.nonce, parsed.signature))) {
+    return c.json({ error: SIGNATURE_REQUIRED }, 401);
+  }
   await unlinkTelegram(pool, parsed.wallet);
   await deleteWalletData(pool, parsed.wallet);
   return c.json({ ok: true });
@@ -309,9 +370,17 @@ app.get("/api/backtest/:mint", async (c) => {
   const events = await cg.poolLiquidityEvents(mainPool.poolAddress);
   const info = await cg.tokenInfo(mint).catch(() => null);
 
+  // Replay at the time of the latest event, not "now": the rules' 60-min
+  // window must cover the historical removals. Evaluating a Dec-11 pull
+  // against the current time can never fire (found 2026-12-12 while
+  // recording the demo video — the Replay screen showed "No alarm fired"
+  // for both backtest tokens). With no events, fall back to now.
+  const lastEventAt = events.reduce((m, e) => Math.max(m, e.timestamp * 1000), 0);
+  const replayNow = lastEventAt > 0 ? lastEventAt : now;
+
   // Reserve history reconstructed from events + current reserve (best effort,
   // labelled as such; never invented beyond the fetched events).
-  const reserveHistory = [{ poolAddress: mainPool.poolAddress, reserveUsd: mainPool.reserveUsd, at: now }];
+  const reserveHistory = [{ poolAddress: mainPool.poolAddress, reserveUsd: mainPool.reserveUsd, at: replayNow }];
   const state: TokenState = {
     mint,
     symbol: info?.symbol ?? "",
@@ -335,7 +404,7 @@ app.get("/api/backtest/:mint", async (c) => {
           developerHoldingPercentage: info.developerHoldingPercentage,
         }
       : undefined,
-    now,
+    now: replayNow,
   };
   const alerts = runRules(state);
   const a1 = alerts.find((a) => a.code === "A1");
