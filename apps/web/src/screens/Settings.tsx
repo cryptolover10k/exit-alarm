@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api, shortAddress } from "../lib/api";
+import { api, shortAddress, type SignedAuth } from "../lib/api";
+import type { AuthAction } from "../lib/auth";
 
 export type Theme = "dark" | "light";
 
@@ -12,11 +13,18 @@ const RULES: { code: string; name: string; threshold: string }[] = [
 
 export function Settings({
   wallet,
+  readOnly,
+  authFor,
   theme,
   onTheme,
   onUnlink,
 }: {
   wallet: string | null;
+  readOnly: boolean;
+  authFor: (
+    action: AuthAction,
+    fields?: { mint?: string; hours?: number },
+  ) => Promise<SignedAuth | null>;
   theme: Theme;
   onTheme: (t: Theme) => void;
   onUnlink: () => void;
@@ -28,6 +36,7 @@ export function Settings({
   const [linkCode, setLinkCode] = useState<string | null>(null);
   const [telegramUrl, setTelegramUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pauseError, setPauseError] = useState<string | null>(null);
 
   const refreshLink = () => {
     if (!wallet) return;
@@ -43,7 +52,10 @@ export function Settings({
     setLinking(true);
     setError(null);
     try {
-      const r = await api.link(wallet);
+      // Connected wallet: sign to prove ownership (required to re-link
+      // an already-linked wallet). Read-only: unsigned first link.
+      const auth = readOnly ? null : await authFor("link");
+      const r = await api.link(wallet, auth ?? undefined);
       setLinkCode(r.code);
       setTelegramUrl(r.telegramUrl);
     } catch (e) {
@@ -54,11 +66,21 @@ export function Settings({
   };
 
   const setPause = async (choice: "off" | "1h" | "24h") => {
-    if (!wallet) return;
-    setPauseChoice(choice);
+    if (!wallet || readOnly) return;
     const hours = choice === "off" ? 0 : choice === "1h" ? 1 : 24;
-    await api.pause(wallet, hours).catch(() => undefined);
-    setPaused(hours > 0);
+    try {
+      const auth = await authFor("pause", { hours });
+      if (!auth) {
+        setPauseError("This wallet can't sign messages. Pause from Telegram with /pause 24h instead.");
+        return;
+      }
+      await api.pause(wallet, hours, auth);
+      setPauseChoice(choice);
+      setPaused(hours > 0);
+      setPauseError(null);
+    } catch {
+      setPauseError("Pause didn't go through — alarms are unchanged. Try again, or send /pause 24h in Telegram.");
+    }
   };
 
   return (
@@ -115,8 +137,9 @@ export function Settings({
                 key={c}
                 type="button"
                 aria-pressed={pauseChoice === c}
+                disabled={readOnly}
                 onClick={() => void setPause(c)}
-                className={`rounded-full px-3 py-1.5 text-xs font-medium ${
+                className={`rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-40 ${
                   pauseChoice === c ? "bg-primary text-on-primary" : "text-text2"
                 }`}
               >
@@ -125,6 +148,12 @@ export function Settings({
             ))}
           </div>
         </div>
+        {readOnly && (
+          <p className="mt-2 text-xs text-muted">
+            Read-only watching: pause from Telegram with /pause 24h, mute with /mute SYMBOL, stop with /stop.
+          </p>
+        )}
+        {pauseError && <p className="mt-2 text-sm text-red-text">{pauseError}</p>}
         <div className="mt-3 flex items-center justify-between">
           <span className="text-sm text-text2">Timezone</span>
           <span className="font-mono text-xs text-text">
@@ -185,7 +214,7 @@ export function Settings({
             onClick={onUnlink}
             className="mt-4 text-sm font-medium text-red-text underline underline-offset-4"
           >
-            Unlink Telegram and delete my data
+            {readOnly ? "Forget this watched address" : "Unlink Telegram and delete my data"}
           </button>
         )}
       </section>
