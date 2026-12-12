@@ -69,6 +69,17 @@ export interface BacktestResponse {
   reason?: string;
   eventsConsidered?: number;
   alert?: { code: string; level: string; facts: string[]; eventAt: number; txs: string[] } | null;
+  /** Minute-candle close ~2 min before the pull; null when CoinGecko's
+   *  100-candle window no longer covers the event. */
+  priceBefore?: number | null;
+  /** Minute-candle close ~1 hour after the pull (or latest available). */
+  priceAfter?: number | null;
+  priceChangePct?: number | null;
+  /** True when a candle within ~3 min of the pull closed ≥50% below
+   *  the pre-pull price — the pull is the crash. */
+  sameMinuteCrash?: boolean;
+  /** Pool reserve right after the pull, reconstructed from events. */
+  liquidityLeftUsd?: number | null;
   note?: string;
 }
 
