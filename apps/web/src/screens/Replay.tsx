@@ -3,10 +3,29 @@ import { api, type BacktestResponse } from "../lib/api";
 
 /**
  * Replay tab (spec §8.4.6): past tokens whose liquidity was pulled, replayed
- * through the same alarm rules. Bracketed canvas numbers are filled from
- * real CoinGecko data only — never invented. Until a replay is fetched,
- * the screen shows an empty state, not example numbers.
+ * through the same alarm rules. Two real rugs are one tap away (verified
+ * 2026-12-11/12 against CoinGecko, documented in docs/DEMO.md); any other
+ * mint can be pasted. Numbers come from real CoinGecko data only — when
+ * the minute-candle window no longer covers an event, the screen says so
+ * instead of inventing a price.
  */
+const EXAMPLES: { symbol: string; mint: string; label: string }[] = [
+  {
+    symbol: "CLAVTOSHI",
+    mint: "DRaaXQnaphZQxbJZH5uQ5bv38MXk7eZh8e8LfFBnpump",
+    label: "CLAVTOSHI · 11 Dec · $2,293 pulled",
+  },
+  {
+    symbol: "qrBTC",
+    mint: "8Pxu2hGvvpfrDkCMYor4Psa2iWzQJMLvH3TGXQbupump",
+    label: "qrBTC · 10 Dec · $10,839 pulled",
+  },
+];
+
+/** Tiny token prices need significant digits, not decimal places. */
+function price(p: number): string {
+  return `$${Number(p.toPrecision(3)).toString()}`;
+}
 export function Replay() {
   const [mint, setMint] = useState("");
   const [result, setResult] = useState<BacktestResponse | null>(null);
@@ -62,15 +81,32 @@ export function Replay() {
         </button>
       </form>
 
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Example replays">
+        {EXAMPLES.map((ex) => (
+          <button
+            key={ex.mint}
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              setMint(ex.mint);
+              void run(ex.mint);
+            }}
+            className="rounded-full border border-border bg-surf px-3 py-2 text-xs font-medium text-text disabled:opacity-40"
+          >
+            {ex.label}
+          </button>
+        ))}
+      </div>
+
       {error && <p className="mt-4 text-sm text-red-text">{error}</p>}
 
       {!result && !loading && !error && (
         <div className="mt-8 rounded-[18px] border border-border bg-surf p-6 text-center">
-          <p className="font-display text-[16px] font-semibold">No replay yet.</p>
+          <p className="font-display text-[16px] font-semibold">Two real rugs, replayed.</p>
           <p className="mt-2 text-sm leading-relaxed text-text2">
-            Replay examples load from CoinGecko — none fetched yet. Paste a token mint above, or
-            run <code className="font-mono text-xs">scripts/find-backtests.ts</code> to find tokens
-            with large remove-liquidity events.
+            Tap CLAVTOSHI or qrBTC above — both had their liquidity pulled in December, by the
+            same wallet. Or paste any token mint to replay its past liquidity events through the
+            same alarm rules.
           </p>
         </div>
       )}
@@ -90,10 +126,40 @@ export function Replay() {
                   Pool liquidity now: ${result.reserveUsd?.toLocaleString("en-US") ?? "—"} &middot;{" "}
                   {result.eventsConsidered} liquidity events replayed
                 </p>
-                <p className="mt-3 text-sm text-text2">
-                  Chart data loads from the replayed events. No price line is drawn until real
-                  fetched points exist.
-                </p>
+                {result.alert && result.priceBefore != null && result.priceAfter != null ? (
+                  <p className="mt-3 text-sm leading-relaxed text-text2">
+                    Price {price(result.priceBefore)} before the pull &rarr;{" "}
+                    {price(result.priceAfter)} after
+                    {result.priceChangePct != null && (
+                      <> ({result.priceChangePct.toFixed(1)}%)</>
+                    )}
+                    .
+                    {result.liquidityLeftUsd != null && (
+                      <>
+                        {" "}
+                        ${Math.round(result.liquidityLeftUsd).toLocaleString("en-US")} was still
+                        in the pool to sell into.
+                      </>
+                    )}
+                  </p>
+                ) : result.alert ? (
+                  <p className="mt-3 text-sm leading-relaxed text-text2">
+                    Minute price history for this event is no longer available from CoinGecko.
+                    {result.liquidityLeftUsd != null && (
+                      <>
+                        {" "}
+                        ${Math.round(result.liquidityLeftUsd).toLocaleString("en-US")} was still
+                        in the pool after the pull.
+                      </>
+                    )}
+                  </p>
+                ) : null}
+                {result.alert && result.sameMinuteCrash && (
+                  <p className="mt-2 text-sm leading-relaxed text-text2">
+                    The price crashed in the same minute as the pull — the pull is the crash. The
+                    alarm tells you it happened, with proof, so you can sell what&rsquo;s left.
+                  </p>
+                )}
               </div>
 
               {result.alert ? (
