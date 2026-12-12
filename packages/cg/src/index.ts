@@ -7,6 +7,7 @@ export type {
   LiquidityEvent,
   PoolTrade,
   TopHolder,
+  OhlcvCandle,
   CoinGeckoClientOptions,
 } from "./client.js";
 export { BudgetMeter } from "./budget.js";
