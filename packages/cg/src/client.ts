@@ -104,6 +104,25 @@ export class CoinGeckoError extends Error {
   }
 }
 
+/**
+ * CoinGecko onchain timestamps arrive as ISO strings
+ * ("2026-12-11T23:49:36Z"), not unix numbers. Number("2026-...") is NaN,
+ * and NaN silently fails every time comparison — rules A1/A2/A3 could
+ * never fire (found live 2026-12-12: the EATEST pull event was indexed
+ * but parsed to timestamp NaN + valueUsd 0, so no alert fired in 10 min).
+ * Accepts unix seconds (number or numeric string) and ISO strings.
+ */
+function toUnixSeconds(v: unknown): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "string") {
+    const n = Number(v);
+    if (!Number.isNaN(n)) return n;
+    const t = Date.parse(v);
+    return Number.isNaN(t) ? 0 : Math.floor(t / 1000);
+  }
+  return 0;
+}
+
 export interface CoinGeckoClientOptions {
   apiKey: string;
   /** Monthly call limit for the budget meter (default 500k, Analyst). */
@@ -347,12 +366,15 @@ export class CoinGeckoClient {
     const rows = (data.data ?? []).map((row) => {
       const a = (row.attributes ?? {}) as Record<string, unknown>;
       const kind = String(a.kind ?? a.event_type ?? "");
+      // Real field names, verified live 2026-12-12 (EATEST remove event):
+      // volume_in_usd (not value_usd), block_timestamp is an ISO string,
+      // actor is tx_from_address.
       return {
         type: kind.toLowerCase().includes("add") ? "add" : "remove",
-        valueUsd: Number(a.value_usd ?? a.amount_usd ?? 0),
-        timestamp: Number(a.timestamp ?? a.block_timestamp ?? 0),
+        valueUsd: Number(a.volume_in_usd ?? a.value_usd ?? a.amount_usd ?? 0),
+        timestamp: toUnixSeconds(a.block_timestamp ?? a.timestamp),
         tx: a.tx_hash ? String(a.tx_hash) : undefined,
-        actor: a.address ? String(a.address) : undefined,
+        actor: a.tx_from_address ? String(a.tx_from_address) : a.address ? String(a.address) : undefined,
       } satisfies LiquidityEvent;
     });
     this.cacheSet(key, rows, 60_000);
@@ -370,13 +392,19 @@ export class CoinGeckoClient {
     );
     const rows = (data.data ?? []).map((row) => {
       const a = (row.attributes ?? {}) as Record<string, unknown>;
+      const kind = String(a.kind ?? "").toLowerCase();
+      const isSell = kind.includes("sell");
+      // Real field names, verified live 2026-12-12 (REXHAT pool trades):
+      // volume_in_usd, block_timestamp is an ISO string, trader is
+      // tx_from_address, token price is price_to_in_usd on buys (SOL ->
+      // token) and price_from_in_usd on sells (token -> SOL).
       return {
         tx: String(a.tx_hash ?? ""),
-        trader: String(a.trader_address ?? a.address ?? ""),
-        side: String(a.kind ?? "").toLowerCase().includes("sell") ? "sell" : "buy",
-        valueUsd: Number(a.volume_usd ?? a.value_usd ?? 0),
-        priceUsd: Number(a.price_usd ?? 0),
-        timestamp: Number(a.block_timestamp ?? a.timestamp ?? 0),
+        trader: String(a.tx_from_address ?? a.trader_address ?? a.address ?? ""),
+        side: isSell ? "sell" : "buy",
+        valueUsd: Number(a.volume_in_usd ?? a.volume_usd ?? a.value_usd ?? 0),
+        priceUsd: Number(isSell ? (a.price_from_in_usd ?? 0) : (a.price_to_in_usd ?? 0)),
+        timestamp: toUnixSeconds(a.block_timestamp ?? a.timestamp),
       } satisfies PoolTrade;
     });
     this.cacheSet(key, rows, 120_000);
