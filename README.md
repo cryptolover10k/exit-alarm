@@ -48,9 +48,9 @@ that A1 beats the crash.
 - **Backtest:** the Replay tab replays real past liquidity-pull events
   through the same rules — two are one tap away, no mint pasting needed:
   CLAVTOSHI (`DRaaXQnaphZQxbJZH5uQ5bv38MXk7eZh8e8LfFBnpump`, $2,293
-  pulled 2026-12-11, price −99.5% within the hour) and qrBTC
+  pulled 2026-12-11, price down over 99% within the hour) and qrBTC
   (`8Pxu2hGvvpfrDkCMYor4Psa2iWzQJMLvH3TGXQbupump`, $10,839 pulled
-  2026-12-10, −98.5% in the same minute). Same remover wallet both
+  2026-12-10, down about 99% in the same minute). Same remover wallet both
   times. Details in `docs/DEMO.md`.
 
 ## How it works
