@@ -408,6 +408,48 @@ app.get("/api/backtest/:mint", async (c) => {
   };
   const alerts = runRules(state);
   const a1 = alerts.find((a) => a.code === "A1");
+
+  // Price before/after + liquidity left (judge review fix 3). Minute
+  // candles from CoinGecko; the endpoint returns only the 100 most
+  // recent trade-minutes, so old events can fall out of the window —
+  // every field is nullable and the UI says so plainly instead of
+  // inventing numbers.
+  let priceBefore: number | null = null;
+  let priceAfter: number | null = null;
+  let priceChangePct: number | null = null;
+  let sameMinuteCrash = false;
+  let liquidityLeftUsd: number | null = null;
+  if (a1) {
+    const eventAtSec = Math.floor(a1.eventAt / 1000);
+    // Reserve as it stood right after the pull: current reserve, undone
+    // for adds/removes that happened after the alert's last removal.
+    let left = mainPool.reserveUsd;
+    for (const e of events) {
+      if (e.timestamp > eventAtSec) left += e.type === "remove" ? e.valueUsd : -e.valueUsd;
+    }
+    liquidityLeftUsd = Math.max(0, left);
+
+    const candles = await cg.poolOhlcvMinute(mainPool.poolAddress).catch(() => []);
+    const before = [...candles].reverse().find((c) => c.timestamp <= eventAtSec - 120);
+    const after =
+      candles.find((c) => c.timestamp >= eventAtSec + 3600) ??
+      [...candles].reverse().find((c) => c.timestamp > eventAtSec);
+    if (before && before.close > 0) priceBefore = before.close;
+    if (after && after.close > 0) priceAfter = after.close;
+    if (priceBefore !== null && priceAfter !== null) {
+      priceChangePct = ((priceAfter - priceBefore) / priceBefore) * 100;
+    }
+    if (priceBefore !== null) {
+      const beforePrice = priceBefore;
+      sameMinuteCrash = candles.some(
+        (c) =>
+          c.timestamp >= eventAtSec - 180 &&
+          c.timestamp <= eventAtSec + 120 &&
+          c.close <= beforePrice * 0.5,
+      );
+    }
+  }
+
   return c.json({
     mint,
     symbol: info?.symbol ?? "",
@@ -418,6 +460,11 @@ app.get("/api/backtest/:mint", async (c) => {
     alert: a1
       ? { code: a1.code, level: a1.level, facts: a1.facts, eventAt: a1.eventAt, txs: a1.txs }
       : null,
+    priceBefore,
+    priceAfter,
+    priceChangePct,
+    sameMinuteCrash,
+    liquidityLeftUsd,
     note: "Replay of real past onchain events from CoinGecko. Not a prediction.",
   });
 });
