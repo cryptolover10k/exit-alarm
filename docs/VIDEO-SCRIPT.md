@@ -1,6 +1,8 @@
 # Demo video script — Exit Alarm (≤ 3 min)
 
-Status: **draft, ready to record once the API is live.**
+Status: **recorded 2026-12-12 (1:58, real footage of the live app).
+Voiceover corrected 2026-12-12 after judge review: A1 does not fire
+"before the crash" — the pull is the crash (see the CLAVTOSHI line).
 Record only real footage of the live app and the real Telegram bot.
 No staged transactions, no invented numbers, no AI-generated art.
 Every number below is from `docs/DEMO.md` (fetched live from CoinGecko
@@ -42,8 +44,13 @@ reserve within 60 min):
   thirteen seconds later — **$2,293 total vs $1,343 left in the pool**.
 - Price fell **−99.5% within 60 min** ($0.000262 → $0.00000121 low;
   the 09:30 candle was already $0.00000128).
-- Voiceover: "The alarm fires on the removal, before the price falls.
-  That's the whole point — the exit window is minutes, not hours."
+- Voiceover: "The pull is the crash — within the hour the price was
+  down 99.5%. Exit Alarm tells you the minute it happens, shows you
+  the proof, and lets you sell what's left — here, $1,343 was still
+  in the pool." (Corrected 2026-12-12: an earlier draft claimed the
+  alarm fires "before the price falls"; the project's own data shows
+  the crash in the same/next minute candle. The early warnings are
+  A2/A3, said in the wrap.)
 - On screen: the two removal txs
   `3FS1te69…KTaDuec` and `G1GsFwHE…WbwtDkPw` (Solscan links in the app).
 
@@ -81,9 +88,13 @@ reserve within 60 min):
 ### 2:30–3:00 — Wrap (rules + honest limits, over the app)
 - The four alarms in one line each: A1 liquidity pulled, A2 big-holder
   selling, A3 heavy sell pressure, A4 can't-sell / honeypot.
-- Limits, said plainly: alerts within ~2 minutes (60–120 s polling),
-  25-token cap in v1, CoinGecko indexing delay on brand-new pools —
-  which is why the backtest is the demo.
+- Limits, said plainly: the watcher checks every 90 s and an alert
+  lands after CoinGecko indexes the event, so A1 arrives after a pull,
+  not before it — its value is proof plus selling what's left. The
+  early warnings are A2 (developer/top holder selling) and A3 (sell
+  pressure), which often come before a pull. 25-token cap in v1,
+  CoinGecko indexing delay on brand-new pools — which is why the
+  backtest is the demo.
 - End card (text only, no generated art): Exit Alarm — Know before
   it's gone. Live site + public repo (links go in the submission
   form, not in the YouTube description).
@@ -98,7 +109,8 @@ token can't be sold — with a one-tap sell to USDC you sign yourself.
 In this demo (all real footage, no simulations):
 - A real CLAVTOSHI liquidity pull on 11 Dec 2026: $2,293 removed
   against $1,343 left in the pool, price down 99.5% within the hour.
-  The alarm fires on the removal, before the fall.
+  The pull is the crash; the alarm tells you it happened, with proof,
+  so you can sell what's left.
 - The same wallet pulled $10,839 from qrBTC the day before; price
   down 98.5% in the same minute.
 - A Telegram alert with the numbers, and a Jupiter V2 sell quote the
