@@ -42,7 +42,12 @@ export function ruleA1(state: TokenState): Alert | null {
   const latest = latestReserveBefore(state.reserveHistory, now);
   const reserveUsd = latest?.reserveUsd ?? 0;
 
-  const removedShare = reserveUsd > 0 ? removedUsd / reserveUsd : 0;
+  // Share of the reserve as it stood BEFORE the removals: the current
+  // reserve is what's LEFT after the pull, so removed / (current + removed).
+  // Dividing by the current reserve was wrong — the EATEST 100% pull
+  // (2026-12-12) left a $0.00000356 reserve and produced "968660973%".
+  const beforeUsd = reserveUsd + removedUsd;
+  const removedShare = beforeUsd > 0 ? Math.min(1, removedUsd / beforeUsd) : 0;
   const removedEvents = state.liquidityEvents.filter(
     (e) => e.type === "remove" && e.timestamp * 1000 >= windowStart && e.timestamp * 1000 <= now,
   );
