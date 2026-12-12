@@ -84,32 +84,42 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export interface SignedAuth {
+  nonce: string;
+  signature: string;
+}
+
 export const api = {
   health: () => req<HealthResponse>("/api/health"),
   holdings: (wallet: string) =>
     req<HoldingsResponse>(`/api/holdings?wallet=${encodeURIComponent(wallet)}`),
-  link: (wallet: string) =>
+  /** One-time nonce + exact message for a wallet-signed action. */
+  authNonce: (wallet: string, action: string, detail: string) =>
+    req<{ nonce: string; message: string; expiresAt: string }>(
+      `/api/auth/nonce?wallet=${encodeURIComponent(wallet)}&action=${encodeURIComponent(action)}&detail=${encodeURIComponent(detail)}`,
+    ),
+  link: (wallet: string, auth?: SignedAuth) =>
     req<{ code: string; expiresInSeconds: number; telegramUrl: string | null }>("/api/link", {
       method: "POST",
-      body: JSON.stringify({ wallet }),
+      body: JSON.stringify({ wallet, ...auth }),
     }),
   alerts: (wallet: string) =>
     req<AlertsResponse>(`/api/alerts?wallet=${encodeURIComponent(wallet)}`),
   alert: (id: string) => req<AlertItem>(`/api/alerts/${encodeURIComponent(id)}`),
-  mute: (wallet: string, mint: string, hours = 24) =>
+  mute: (wallet: string, mint: string, hours = 24, auth?: SignedAuth) =>
     req<{ ok: boolean }>("/api/mute", {
       method: "POST",
-      body: JSON.stringify({ wallet, mint, hours }),
+      body: JSON.stringify({ wallet, mint, hours, ...auth }),
     }),
-  pause: (wallet: string, hours: number) =>
+  pause: (wallet: string, hours: number, auth?: SignedAuth) =>
     req<{ ok: boolean }>("/api/pause", {
       method: "POST",
-      body: JSON.stringify({ wallet, hours }),
+      body: JSON.stringify({ wallet, hours, ...auth }),
     }),
-  unlink: (wallet: string) =>
+  unlink: (wallet: string, auth?: SignedAuth) =>
     req<{ ok: boolean }>("/api/unlink", {
       method: "POST",
-      body: JSON.stringify({ wallet }),
+      body: JSON.stringify({ wallet, ...auth }),
     }),
   sellQuote: (mint: string, amount: string, taker?: string) =>
     req<{
