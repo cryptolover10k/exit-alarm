@@ -29,6 +29,7 @@ import {
   consumeLinkCode,
   setTelegramPaused,
   unlinkTelegram,
+  muteToken,
 } from "@exit-alarm/db";
 import { TelegramClient, parseStartCode, parseCommand } from "@exit-alarm/telegram";
 import {
@@ -232,9 +233,20 @@ async function watchToken(mint: string, symbol: string, knownPool: string | null
 }
 
 // ---------------------------------------------------------------------------
-// Telegram polling loop: /start <code>, /status, /pause, /stop
+// Telegram polling loop: /start <code>, /status, /pause, /mute, /stop.
+// Commands from the linked chat are how read-only ("watch an address")
+// users manage alarms: owning the chat is the proof of ownership, since
+// they have no wallet key to sign with (web actions require a signature).
 // ---------------------------------------------------------------------------
 let telegramOffset: number | undefined;
+
+async function walletForChat(chatId: number): Promise<string | null> {
+  const { rows } = await pool.query<{ wallet_address: string }>(
+    "SELECT wallet_address FROM telegram_links WHERE chat_id = $1",
+    [chatId],
+  );
+  return rows[0]?.wallet_address ?? null;
+}
 
 async function pollTelegramOnce(): Promise<void> {
   const updates = await telegram.getUpdates(telegramOffset, POLL_TIMEOUT_S);
@@ -263,12 +275,7 @@ async function pollTelegramOnce(): Promise<void> {
     const cmd = parseCommand(text);
     if (!cmd) continue;
     if (cmd.command === "status") {
-      // Find the wallet for this chat id.
-      const { rows } = await pool.query<{ wallet_address: string }>(
-        "SELECT wallet_address FROM telegram_links WHERE chat_id = $1",
-        [chatId],
-      );
-      const wallet = rows[0]?.wallet_address;
+      const wallet = await walletForChat(chatId);
       if (!wallet) {
         await telegram.sendMessage(chatId, "No wallet is linked to this chat yet\\. Open Exit Alarm and tap Turn on phone alarms\\.");
         continue;
@@ -281,11 +288,7 @@ async function pollTelegramOnce(): Promise<void> {
       );
     } else if (cmd.command === "pause") {
       const hours = cmd.arg === "24h" ? 24 : 1;
-      const { rows } = await pool.query<{ wallet_address: string }>(
-        "SELECT wallet_address FROM telegram_links WHERE chat_id = $1",
-        [chatId],
-      );
-      const wallet = rows[0]?.wallet_address;
+      const wallet = await walletForChat(chatId);
       if (wallet) {
         await setTelegramPaused(pool, wallet, new Date(Date.now() + hours * 3_600_000));
         await telegram.sendMessage(
@@ -293,12 +296,32 @@ async function pollTelegramOnce(): Promise<void> {
           escapeMarkdownV2(`Alarms paused for ${hours} hour${hours === 1 ? "" : "s"}. Send /status to check, or open the app to resume.`),
         );
       }
-    } else if (cmd.command === "stop") {
-      const { rows } = await pool.query<{ wallet_address: string }>(
-        "SELECT wallet_address FROM telegram_links WHERE chat_id = $1",
-        [chatId],
+    } else if (cmd.command === "mute") {
+      const wallet = await walletForChat(chatId);
+      if (!wallet) {
+        await telegram.sendMessage(chatId, "No wallet is linked to this chat yet\\. Open Exit Alarm and tap Turn on phone alarms\\.");
+        continue;
+      }
+      const watched = await listWatchedTokens(pool, wallet);
+      const wanted = (cmd.arg ?? "").toLowerCase();
+      const match = watched.find(
+        (w) => w.symbol.toLowerCase() === wanted || w.mint.toLowerCase().startsWith(wanted),
       );
-      const wallet = rows[0]?.wallet_address;
+      if (!wanted || !match) {
+        const names = watched.map((w) => w.symbol || w.mint.slice(0, 4)).join(", ") || "none yet";
+        await telegram.sendMessage(
+          chatId,
+          escapeMarkdownV2(`Send /mute SYMBOL to mute one token for 24 hours. Watching: ${names}.`),
+        );
+        continue;
+      }
+      await muteToken(pool, wallet, match.mint, new Date(Date.now() + 24 * 3_600_000));
+      await telegram.sendMessage(
+        chatId,
+        escapeMarkdownV2(`Muted ${match.symbol || match.mint.slice(0, 4)} for 24 hours. Other alarms stay on.`),
+      );
+    } else if (cmd.command === "stop") {
+      const wallet = await walletForChat(chatId);
       if (wallet) {
         await unlinkTelegram(pool, wallet);
         await telegram.sendMessage(chatId, "Alarms off\\. Your chat id has been removed\\. Open Exit Alarm to link again\\.");
