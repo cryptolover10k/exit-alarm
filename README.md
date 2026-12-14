@@ -34,6 +34,8 @@ that A1 beats the crash.
 - **Live app:** https://exitalarm.govmind.xyz — connect a wallet or watch
   any address read-only, link Telegram, open the **Replay** tab.
 - **Demo video (2:02):** https://youtu.be/bWSXfz0rZiE
+- **Telegram bot:** https://t.me/ExitAlarmGovMindBot — link it from the
+  app (Settings) to receive the alarms on your phone.
 - **Demo token:** EATEST (`GHhMWFkQSJ1nMLRqASwMMCRSCngpM3GL7WDtqDj5E5AC`),
   my own test token. On 2026-12-12 I created a PumpSwap pool with it,
   held it in my main wallet, then pulled 100% of the liquidity myself
