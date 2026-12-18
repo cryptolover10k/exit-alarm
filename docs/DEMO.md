@@ -100,8 +100,11 @@ to anyone else; the pool is drained and the leftover SOL is returned.
 
 Fetched live from CoinGecko Pro (Analyst) on 2026-12-11 ~15:15 WAT
 via `liquidity_events` + minute OHLCV. Both fired rule A1 (remove-liquidity
-≥ 30% of pool reserve within 60 min) and both crashed ~99% right after
-the removal — the alarm would have fired before the price fell.
+≥ 30% of pool reserve within 60 min). The pull is the crash — qrBTC fell
+98.5% in the same minute candle and CLAVTOSHI's next candle had already
+crashed — so A1 does not fire before the price falls. It reports the
+removal with proof, while there is still reserve left in the pool to sell
+into.
 
 | Token | Pool | Alarm fired | Price fall after |
 |-------|------|-------------|------------------|

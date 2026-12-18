@@ -44,8 +44,8 @@ instead of holding a dead token unaware. The early warnings are A2 and
 A3. I corrected the README, video script, voiceover, and description,
 re-rendered the demo video before upload, and kept "Know before it's
 gone" as a brand line only. An early backtest write-up in DEMO.md
-still carries the old "before the price fell" phrasing; the corrected
-framing above supersedes it.
+carried the old "before the price fell" phrasing until I corrected it
+on 2026-12-18 to the framing above.
 
 ### A1 share divided by the drained reserve (EATEST rehearsal, 2026-12-12)
 
