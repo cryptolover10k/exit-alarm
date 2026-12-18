@@ -79,9 +79,9 @@ Solana RPC ◄── fallback balances, send/confirm
 
 | Code | Name | Fires when (v1) | Level |
 |---|---|---|---|
-| A1 | Liquidity pulled | Remove-liquidity events total ≥ 30% of pool reserve within 60 min, or reserve drops ≥ 40% vs 60 min ago | red |
-| A2 | Big holder selling | A top-10 holder sells ≥ 25% of its balance within 60 min (developer: ≥ 10%) | red if dev or ≥ 5% of supply, else amber |
-| A3 | Heavy sell pressure | Last 15 min: sell volume ≥ 3× buy volume and price −20% or worse | amber (red if −40%) |
+| A1 | Liquidity pulled | Remove-liquidity events total ≥ 30% of pool reserve within 60 min, or reserve drops ≥ 40% vs 60 min ago (snapshots must be fresh: "before" ≤ 2 h old, "now" ≤ 30 min old; with no usable snapshot, ≥ $100 removed fires with no share claimed) | red |
+| A2 | Big holder selling | A top-10 holder sells ≥ 25% of its balance within 60 min (developer: ≥ 10%); the most severe qualifying sale is reported | red if dev or ≥ 5% of supply, else amber |
+| A3 | Heavy sell pressure | Last 15 min: sell volume ≥ 3× buy volume, ≥ $100 of sells, and price −20% or worse | amber (red if −40%) |
 | A4 | Can't sell / can be diluted | `is_honeypot = true` → red. Mint authority active → context only, not an alarm | red / info |
 
 One alert per token per code per 30 min; amber → red escalates immediately.

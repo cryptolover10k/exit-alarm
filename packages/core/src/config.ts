@@ -12,6 +12,22 @@ export const ALARM_CONFIG = {
   a1ReserveDropShare: 0.4,
   /** A1 reserve comparison window, minutes. */
   a1ReserveWindowMinutes: 60,
+  /**
+   * A1: the "before" reserve snapshot must be no older than this many
+   * minutes (2x the comparison window) for trigger 2 to fire, and a
+   * snapshot older than this cannot support a removed-share claim.
+   * Without this, snapshots days apart fire claiming a fall "in the
+   * last 60 minutes" (finding B19).
+   */
+  a1ReserveSnapshotMaxAgeMinutes: 120,
+  /** A1: the "now" reserve snapshot must be this fresh for trigger 2. */
+  a1ReserveLatestMaxAgeMinutes: 30,
+  /**
+   * A1: when no usable reserve snapshot exists the removed share is
+   * unknown, so trigger 1 fires on removed value alone at/above this
+   * USD floor and the fact line states no percentage (finding B18).
+   */
+  a1NoSnapshotMinRemovedUsd: 100,
 
   /** A2: top-10 holder sells >= this share of its own balance within 60 min. */
   a2HolderSoldShare: 0.25,
@@ -30,6 +46,16 @@ export const ALARM_CONFIG = {
   a3PriceDrop: -0.2,
   /** A3: red when price change <= this (fraction). */
   a3RedPriceDrop: -0.4,
+  /**
+   * A3: minimum sell volume (USD) in the window. Without a floor, a few
+   * dollars of trades on a dust pool manufactures an alarm (finding D12).
+   */
+  a3MinSellVolumeUsd: 100,
+  /**
+   * A3: the trade window must have ended within this many minutes,
+   * matching the "last 15 minutes" the fact line claims (finding D11).
+   */
+  a3MaxWindowAgeMinutes: 15,
 
   /** A4: honeypot -> red. Mint authority active -> context only, never an alarm. */
 

@@ -134,3 +134,43 @@ What held up well:
 I re-ran the existing suites after adding the harness: core 44, CoinGecko
 client 11, API auth 6 — 61 tests, all passing. The harness is additive;
 it changes no production code and one `package.json` script line.
+
+## Fixes (2026-12-18, same day)
+
+I fixed all 7 findings in the alarm rules (`packages/core/src/rules.ts`,
+thresholds in `packages/core/src/config.ts`) rather than changing any
+scenario expectation:
+
+1. **B18** — when no reserve snapshot is usable (none, or older than
+   2 hours), A1 trigger 1 fires on removed value alone (≥ $100 removed)
+   and the fact line states no percentage: "Liquidity was removed from
+   the pool in N minutes. The pool size is unknown right now, so the
+   share removed can't be stated."
+2. **B19** — A1 trigger 2 now requires fresh snapshots: the "before"
+   snapshot no older than 2 hours (2× the comparison window) and the
+   "now" snapshot no older than 30 minutes. The fact line states the
+   actual span between the snapshots instead of always claiming
+   60 minutes.
+3. **C13** — `ruleA2` evaluates every qualifying sale and reports the
+   most severe (red before amber, developer first, then largest sold
+   fraction), so list ordering no longer decides severity.
+4. **C15** — the A2 sold percentage is clamped to 100% for display.
+5. **D11** — `ruleA3` rejects a trade window that ended more than
+   15 minutes ago (with a 1-minute future tolerance for clock skew),
+   matching the "last 15 minutes" its fact line claims.
+6. **D12** — A3 requires at least $100 of sell volume in the window, so
+   dust-pool trades cannot manufacture an alarm.
+7. **D13** — the A3 price-fall percentage is clamped to 100% for
+   display.
+
+I added 9 unit tests covering these behaviours to
+`packages/core/test/rules.test.ts`, and I updated the README alarm table
+to match the new guards. Results after the fixes, from the actual runs:
+scenarios **100/100 pass**; existing suites core 53 (44 + 9 new),
+CoinGecko client 11, API auth 6 — **70 tests, all passing**; full
+workspace build and typecheck clean.
+
+The two deliberate-decision observations (C12 combined holder selling,
+D07 zero-buy crash) are unchanged: both still behave as the passing
+scenarios describe, and I left them for a separate decision rather than
+changing alarm semantics inside a bug-fix pass.

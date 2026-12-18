@@ -146,6 +146,59 @@ describe("A1 — Liquidity pulled", () => {
   it("does not fire with no reserve data at all", () => {
     expect(ruleA1(baseState())).toBeNull();
   });
+
+  it("removal with no reserve snapshot fires without claiming a share (B18)", () => {
+    const alert = ruleA1(
+      baseState({
+        reserveHistory: [],
+        liquidityEvents: [
+          { type: "remove", valueUsd: 5_000, timestamp: (NOW - 3 * MIN) / 1000, tx: "t1" },
+        ],
+      }),
+    );
+    expect(alert).not.toBeNull();
+    expect(alert!.level).toBe("red");
+    expect(alert!.facts[0]).not.toMatch(/\d+% of the pool/);
+    expect(alert!.facts[1]).toContain("$5,000");
+  });
+
+  it("small removal with no reserve snapshot stays silent (B18 floor)", () => {
+    const alert = ruleA1(
+      baseState({
+        reserveHistory: [],
+        liquidityEvents: [
+          { type: "remove", valueUsd: 50, timestamp: (NOW - 3 * MIN) / 1000, tx: "t1" },
+        ],
+      }),
+    );
+    expect(alert).toBeNull();
+  });
+
+  it("does not compare reserve snapshots days apart (B19)", () => {
+    const alert = ruleA1(
+      baseState({
+        reserveHistory: [
+          { poolAddress: "p", reserveUsd: 10_000, at: NOW - 3 * 24 * 60 * MIN },
+          { poolAddress: "p", reserveUsd: 5_000, at: NOW },
+        ],
+      }),
+    );
+    expect(alert).toBeNull();
+  });
+
+  it("reserve-drop fact states the actual snapshot span (B19)", () => {
+    const alert = ruleA1(
+      baseState({
+        reserveHistory: [
+          { poolAddress: "p", reserveUsd: 10_000, at: NOW - 90 * MIN },
+          { poolAddress: "p", reserveUsd: 5_000, at: NOW },
+        ],
+      }),
+    );
+    expect(alert).not.toBeNull();
+    expect(alert!.facts[0]).toContain("50%");
+    expect(alert!.facts[0]).toContain("90 minutes");
+  });
 });
 
 describe("A2 — Big holder selling", () => {
@@ -265,6 +318,55 @@ describe("A2 — Big holder selling", () => {
     );
     expect(alert).toBeNull();
   });
+
+  it("reports the most severe sale, not the first listed (C13)", () => {
+    const alert = ruleA2(
+      baseState({
+        holderSales: [
+          {
+            holderAddress: "Holder111",
+            isDeveloper: false,
+            supplyShareBefore: 0.02,
+            soldFractionOfBalance: 0.25,
+            soldUsd: 8_000,
+            txs: ["txh1"],
+            at: NOW - 10 * MIN,
+          },
+          {
+            holderAddress: "Dev111",
+            isDeveloper: true,
+            supplyShareBefore: 0.02,
+            soldFractionOfBalance: 0.9,
+            soldUsd: 40_000,
+            txs: ["txdev1"],
+            at: NOW - 5 * MIN,
+          },
+        ],
+      }),
+    );
+    expect(alert!.level).toBe("red");
+    expect(alert!.facts[0]).toContain("The developer sold 90%");
+  });
+
+  it("clamps an impossible sold fraction at 100% (C15)", () => {
+    const alert = ruleA2(
+      baseState({
+        holderSales: [
+          {
+            holderAddress: "Dev111",
+            isDeveloper: true,
+            supplyShareBefore: 0.02,
+            soldFractionOfBalance: 1.5,
+            soldUsd: 8_000,
+            txs: ["txdev1"],
+            at: NOW - 10 * MIN,
+          },
+        ],
+      }),
+    );
+    expect(alert!.facts[0]).toContain("sold 100%");
+    expect(alert!.facts[0]).not.toContain("150%");
+  });
 });
 
 describe("A3 — Heavy sell pressure", () => {
@@ -332,6 +434,53 @@ describe("A3 — Heavy sell pressure", () => {
 
   it("does not fire with no trade window", () => {
     expect(ruleA3(baseState())).toBeNull();
+  });
+
+  it("does not fire on a stale window that ended 2 hours ago (D11)", () => {
+    const alert = ruleA3(
+      baseState({
+        tradeWindow: {
+          windowStart: NOW - 135 * MIN,
+          windowEnd: NOW - 120 * MIN,
+          buyVolumeUsd: 1_000,
+          sellVolumeUsd: 5_000,
+          priceChange: -0.3,
+        },
+      }),
+    );
+    expect(alert).toBeNull();
+  });
+
+  it("does not fire on dust volumes (D12)", () => {
+    const alert = ruleA3(
+      baseState({
+        tradeWindow: {
+          windowStart: NOW - 15 * MIN,
+          windowEnd: NOW,
+          buyVolumeUsd: 1,
+          sellVolumeUsd: 3,
+          priceChange: -0.25,
+        },
+      }),
+    );
+    expect(alert).toBeNull();
+  });
+
+  it("clamps an impossible price fall at 100% (D13)", () => {
+    const alert = ruleA3(
+      baseState({
+        tradeWindow: {
+          windowStart: NOW - 15 * MIN,
+          windowEnd: NOW,
+          buyVolumeUsd: 1_000,
+          sellVolumeUsd: 5_000,
+          priceChange: -1.5,
+        },
+      }),
+    );
+    expect(alert!.level).toBe("red");
+    expect(alert!.facts[1]).toContain("Price fell 100%");
+    expect(alert!.facts[1]).not.toContain("150%");
   });
 });
 
